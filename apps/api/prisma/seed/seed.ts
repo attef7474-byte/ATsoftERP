@@ -20,6 +20,8 @@ import { PRODUCTION_INVENTORY_DOCUMENT_PERMISSIONS } from "./seed-production-inv
 import { seedProductionInventoryDocumentNumbering } from "./seed-production-inventory-document-numbering";
 import { PRODUCTION_QUALITY_COST_PERMISSIONS } from "./seed-production-quality-cost-permission-keys";
 import { seedProductionQualityCostNumbering } from "./seed-production-quality-cost-numbering";
+import { seedOperationalCapture } from './operational-capture-seed';
+import { OPERATIONAL_CAPTURE_PERMISSIONS } from '../../src/modules/factory/operational-capture/operational-capture.permissions';
 import { PRODUCTION_ANALYTICS_PERMISSIONS } from "./seed-production-analytics-permission-keys";
 import { seedProductionAnalyticsNumbering } from "./seed-production-analytics-numbering";
 import { OPERATIONAL_COST_CENTER_PERMISSIONS } from "./seed-operational-cost-center-permission-keys";
@@ -189,6 +191,7 @@ async function main() {
     ...PRODUCTION_INVENTORY_DOCUMENT_PERMISSIONS,
     ...PRODUCTION_QUALITY_COST_PERMISSIONS,
     ...PRODUCTION_ANALYTICS_PERMISSIONS,
+    ...OPERATIONAL_CAPTURE_PERMISSIONS,
     ...OPERATIONAL_COST_CENTER_PERMISSIONS,
     ...OPERATIONAL_RELIABILITY_PERMISSIONS,
     ...OVERHEAD_PERMISSIONS,
@@ -390,6 +393,7 @@ async function main() {
   await seedProductionInventoryDocumentNumbering(prisma);
   await seedProductionQualityCostNumbering(prisma);
   await seedProductionAnalyticsNumbering(prisma);
+  await seedOperationalCapture(prisma);
   await seedDefaultLossReasons(prisma, company.id, branch.id, adminUser.id);
 
   console.log("Seed completed successfully.");

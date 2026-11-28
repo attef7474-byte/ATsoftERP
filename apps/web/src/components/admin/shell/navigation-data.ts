@@ -356,6 +356,10 @@ export const sidebarGroups: SidebarGroup[] = [
         id: 'prd-ws-cost', labelKey: 'production.costWorkspace', route: '/admin/production/cost/rates',
         permissions: ['production-cost-rate:read', 'production-cost-snapshot:read', 'production-cost-transaction:read', 'production-cost-overhead-allocation:read'],
       },
+      { id: 'prd-opcap-entry', labelKey: 'operationalCapture.entry', route: '/admin/production/operational-entry', permissions: ['operational-record:create', 'operational-record:update-draft'] },
+      { id: 'prd-opcap-records', labelKey: 'operationalCapture.records', route: '/admin/production/operational-records', permissions: ['operational-record:read'] },
+      { id: 'prd-opcap-templates', labelKey: 'operationalCapture.templates', route: '/admin/production/operational-templates', permissions: ['operational-template:read'] },
+      { id: 'prd-opcap-reports', labelKey: 'operationalCapture.reports', route: '/admin/production/operational-reports', permissions: ['operational-report:read'] },
       {
         id: 'prd-monitoring', labelKey: 'production.monitoringWorkspace', route: '/admin/production/monitoring', permissions: ['production-analytics:read'],
       },

@@ -15,6 +15,7 @@ import system from './system';
 import errorDialog from './error-dialog';
 import workspace from './workspace';
 import production from './production';
+import operationalCapture from './operational-capture';
 import productionCostTransaction from './production-cost-transaction';
 import productionCostCalculation from './production-cost-calculation';
 import productionReliability from './production-reliability';
@@ -40,6 +41,7 @@ const ar: LocaleTranslations = {
   ...errorDialog,
   ...workspace,
   ...production,
+  ...operationalCapture,
   ...productionCostTransaction,
   ...productionCostCalculation,
   ...productionReliability,

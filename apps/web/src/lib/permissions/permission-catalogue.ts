@@ -153,6 +153,9 @@ const M: Record<string, ResourceDef> = {
   product: { domain: 'inventory', ar: 'المنتجات', en: 'Products' },
   'product-category': { domain: 'inventory', ar: 'تصنيفات المنتجات', en: 'Product Categories' },
   // --- Production ---
+  'operational-record': { domain: 'production', ar: 'سجلات التشغيل', en: 'Operational Records' },
+  'operational-template': { domain: 'production', ar: 'نماذج التشغيل', en: 'Operational Templates' },
+  'operational-report': { domain: 'production', ar: 'تقارير التشغيل', en: 'Operational Reports' },
   'production-analytics': { domain: 'production', ar: 'تحليلات الإنتاج', en: 'Production Analytics' },
   'production-capacity-standard': { domain: 'production', ar: 'معايير الطاقة الإنتاجية', en: 'Production Capacity Standards' },
   'production-cost-calculation': { domain: 'production', ar: 'حسابات تكاليف الإنتاج', en: 'Production Cost Calculations' },
@@ -216,6 +219,14 @@ const M: Record<string, ResourceDef> = {
 
 /** Action-key → localized label; covers the full action inventory. */
 const A: Record<string, ActionDef> = {
+  'update-draft': { ar: 'تعديل المسودة', en: 'Edit draft' },
+  'reject-return': { ar: 'رفض أو إرجاع', en: 'Reject or return' },
+  'read-history': { ar: 'عرض السجل التاريخي', en: 'View history' },
+  'attribute-operator': { ar: 'التسجيل نيابة عن مشغل آخر', en: 'Record for another operator' },
+  'manage-draft': { ar: 'إدارة المسودات', en: 'Manage drafts' },
+  'manage-fields': { ar: 'إدارة الحقول', en: 'Manage fields' },
+  'manage-versions': { ar: 'إدارة الإصدارات', en: 'Manage versions' },
+  lock: { ar: 'قفل', en: 'Lock' },
   registerHistorical: { ar: 'تسجيل عمل منفذ سابقاً', en: 'Register performed work' },
   'parts.issue': { ar: 'صرف القطع الفعلية للتنفيذ', en: 'Issue actual execution parts' },
   'downtime.close': { ar: 'إعادة المعدة للخدمة', en: 'Return machine to service' },

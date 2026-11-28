@@ -202,6 +202,9 @@ model BusinessPartnerBankAccount {
 // ── Existing Models ────────────────────────────────────────────
 
 model Company {
+  captureTemplateCompany OperationalCaptureTemplate[]
+  captureRecordCompany OperationalCaptureRecord[]
+  captureRevisionCompany OperationalCaptureRevision[]
   // B2 inverse relations only; existing physical contract unchanged.
   overheadAllocations       OperationalOverheadPeriodAllocation[]
   overheadAllocationLines   OperationalOverheadAllocationLine[]
@@ -322,6 +325,9 @@ model Company {
 }
 
 model Branch {
+  captureTemplateBranch OperationalCaptureTemplate[]
+  captureRecordBranch OperationalCaptureRecord[]
+  captureRevisionBranch OperationalCaptureRevision[]
   // B2 inverse relations only; existing physical contract unchanged.
   overheadAllocations       OperationalOverheadPeriodAllocation[]
   overheadAllocationLines   OperationalOverheadAllocationLine[]
@@ -454,6 +460,8 @@ model Administration {
 }
 
 model Department {
+  captureVersionDepartment OperationalCaptureVersion[] @relation("OperationalCaptureVersionDepartment")
+  captureRevisionDepartment OperationalCaptureRevision[]
   id               String          @id @default(cuid())
   companyId        String
   company          Company         @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -521,6 +529,8 @@ model OrganizationalUnit {
 }
 
 model ProductionLine {
+  captureVersionLine OperationalCaptureVersion[]
+  captureRevisionLine OperationalCaptureRevision[]
   id               String          @id @default(cuid())
   code             String          @unique
   name             String
@@ -994,6 +1004,7 @@ model ProductionOrderAttachment {
 
 // ── Production Shift & Operational Assignments (Phase 1.2) ──────
 model ProductionShift {
+  captureRevisionShift OperationalCaptureRevision[]
   id              String    @id @default(cuid())
   code            String
   name            String
@@ -1205,6 +1216,7 @@ model ProductionOperationalAssignment {
 }
 
 model User {
+  captureRevisionRecorder OperationalCaptureRevision[] @relation("OperationalCaptureRecorder")
   assignedWorkOrderPersonnel  MaintenanceWorkOrderAssignment[] @relation("WorkOrderAssignmentActor")
   cancelledWorkOrderPersonnel MaintenanceWorkOrderAssignment[] @relation("WorkOrderAssignmentCancelActor")
   id                          String                           @id @default(cuid())
@@ -1659,6 +1671,9 @@ model ProductCategory {
 
 // Global canonical Unit / Unit-of-Measure master (ERP-wide reference data).
 model Unit {
+  captureFieldUnit OperationalCaptureField[]
+  captureCounterUnit OperationalCaptureCounter[]
+  captureMaterialUnit OperationalCaptureMaterial[]
   id        String   @id @default(cuid())
   code      String   @unique
   nameAr    String
@@ -1678,6 +1693,8 @@ model Unit {
 }
 
 model Product {
+  captureRevisionProduct OperationalCaptureRevision[]
+  captureMaterialProduct OperationalCaptureMaterial[]
   id          String           @id @default(cuid())
   code        String           @unique
   name        String
@@ -2502,6 +2519,7 @@ model InventoryValuationInitialization {
 }
 
 model MachineCategory {
+  captureVersionMachineCategory OperationalCaptureVersion[]
   id          String            @id @default(cuid())
   code        String            @unique
   name        String
@@ -2522,6 +2540,10 @@ model MachineCategory {
 }
 
 model Machine {
+  captureVersionMachine OperationalCaptureVersion[]
+  captureRevisionMachine OperationalCaptureRevision[]
+  captureDowntimeMachine OperationalCaptureDowntime[]
+  captureReadingMachine OperationalCaptureReading[]
   id                        String           @id @default(cuid())
   code                      String           @unique
   name                      String
@@ -2877,6 +2899,7 @@ model MachineSparePart {
 }
 
 model MaintenanceRequest {
+  captureDowntimeRequest OperationalCaptureDowntime[]
   id                       String            @id @default(cuid())
   requestNumber            String            @unique
   machineId                String
@@ -3118,6 +3141,7 @@ model MaintenanceSlaState {
 }
 
 model OperationalPerson {
+  captureRevisionOperator OperationalCaptureRevision[]
   id        String   @id @default(cuid())
   code      String   @unique
   name      String
@@ -3514,6 +3538,7 @@ model MaintenanceChecklistItem {
 }
 
 model DowntimeLog {
+  captureDowntimeLog OperationalCaptureDowntime[]
   id                     String              @id @default(cuid())
   machineId              String
   machine                Machine             @relation(fields: [machineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -4010,6 +4035,7 @@ model InternalMessage {
 
 // ── Operation Type ────────────────────────────────────────────
 model OperationType {
+  captureVersionCategory OperationalCaptureVersion[]
   id          String    @id @default(cuid())
   code        String    @unique
   name        String
@@ -4551,6 +4577,7 @@ model PreventiveSparePartPlanItem {
 }
 
 model ProductionRun {
+  captureRevisionRun OperationalCaptureRevision[]
   // B2 inverse relations only; existing physical contract unchanged.
   overheadAllocationLines           OperationalOverheadAllocationLine[]
   id                                String                              @id @default(cuid())
@@ -4798,6 +4825,7 @@ model ProductionMeasurementPoint {
 }
 
 model ProductionOutputEvent {
+  captureReadingOutput OperationalCaptureReading[]
   id                  String                         @id @default(cuid())
   companyId           String
   company             Company                        @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -4845,6 +4873,7 @@ model ProductionOutputEvent {
 
 // ── Phase 1.6 Downtime, Losses, Waste and Rework ─────────────────
 model OperationalLossReason {
+  captureDowntimeReason OperationalCaptureDowntime[]
   id                       String                  @id @default(cuid())
   companyId                String
   company                  Company                 @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -4881,6 +4910,7 @@ model OperationalLossReason {
 }
 
 model DowntimeSegment {
+  captureDowntimeSegment OperationalCaptureDowntime[]
   id                     String                 @id @default(cuid())
   companyId              String
   company                Company                @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -5082,6 +5112,7 @@ model ProductionMaterialDocument {
 }
 
 model ProductionMaterialDocumentLine {
+  captureMaterialIssueLine OperationalCaptureMaterial[]
   id                            String                             @id @default(cuid())
   companyId                     String
   company                       Company                            @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -5510,6 +5541,7 @@ model GeneralInventoryIssue {
 /// `productUomId` and `enteredUnitId` are scalar historical snapshots on
 /// purpose (no FK) so a line keeps its evidence if the UOM master changes.
 model GeneralInventoryIssueLine {
+  captureMaterialGeneralIssueLine OperationalCaptureMaterial[]
   id                  String                @id @default(cuid())
   companyId           String
   company             Company               @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -5800,6 +5832,7 @@ model QualitySamplingPoint {
 }
 
 model ProductionInspection {
+  captureValueInspection OperationalCaptureValue[]
   id                         String                              @id @default(cuid())
   companyId                  String
   company                    Company                             @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -6942,4 +6975,323 @@ model MaintenanceWorkOrderAssignment {
   @@index([assignedById])
   @@index([cancelledById])
   @@map("maintenance_work_order_assignments")
+}
+
+model OperationalCaptureTemplate {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  companyId String @db.NVarChar(64)
+  company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branchId String @db.NVarChar(64)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  code String @db.NVarChar(48)
+  versions OperationalCaptureVersion[]
+  @@unique([companyId, branchId, code])
+  @@map("operational_capture_templates")
+}
+
+model OperationalCaptureVersion {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  templateId String @db.NVarChar(64)
+  template OperationalCaptureTemplate @relation(fields: [templateId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  categoryId String @db.NVarChar(64)
+  category OperationType @relation(fields: [categoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  departmentId String?
+  department Department? @relation("OperationalCaptureVersionDepartment", fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lineId String? @db.NVarChar(64)
+  line ProductionLine? @relation(fields: [lineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  machineId String? @db.NVarChar(64)
+  machine Machine? @relation(fields: [machineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  machineCategoryId String? @db.NVarChar(64)
+  machineCategory MachineCategory? @relation(fields: [machineCategoryId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  version Int
+  nameAr String @db.NVarChar(160)
+  nameEn String @db.NVarChar(160)
+  description String? @db.NVarChar(1000)
+  status String @default("DRAFT") @db.NVarChar(16)
+  scopeKey String @db.NVarChar(140)
+  effectiveFrom DateTime @db.Date
+  effectiveTo DateTime? @db.Date
+  displayOrder Int @default(0)
+  lockVersion Int @default(0)
+  createdById String @db.NVarChar(64)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  sections OperationalCaptureSection[]
+  fields OperationalCaptureField[]
+  counters OperationalCaptureCounter[]
+  revisions OperationalCaptureRevision[]
+  @@unique([templateId, version])
+  @@index([categoryId, scopeKey, status, effectiveFrom])
+  @@map("operational_capture_versions")
+}
+
+model OperationalCaptureSection {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  versionId String @db.NVarChar(64)
+  version OperationalCaptureVersion @relation(fields: [versionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  code String @db.NVarChar(48)
+  nameAr String @db.NVarChar(160)
+  nameEn String @db.NVarChar(160)
+  displayOrder Int @default(0)
+  enabled Boolean @default(true)
+  condition String? @db.NVarChar(20)
+  fields OperationalCaptureField[]
+  @@unique([versionId, code])
+  @@map("operational_capture_sections")
+}
+
+model OperationalCaptureField {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  versionId String @db.NVarChar(64)
+  version OperationalCaptureVersion @relation(fields: [versionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sectionId String @db.NVarChar(64)
+  section OperationalCaptureSection @relation(fields: [sectionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unitId String? @db.NVarChar(64)
+  unit Unit? @relation(fields: [unitId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  code String @db.NVarChar(48)
+  nameAr String @db.NVarChar(160)
+  nameEn String @db.NVarChar(160)
+  description String? @db.NVarChar(1000)
+  helpAr String? @db.NVarChar(400)
+  helpEn String? @db.NVarChar(400)
+  kind String @db.NVarChar(20)
+  unitCode String? @db.NVarChar(50)
+  unitLabel String? @db.NVarChar(100)
+  required Boolean @default(false)
+  enabled Boolean @default(true)
+  condition String? @db.NVarChar(20)
+  isQuality Boolean @default(false)
+  exceptionRequired Boolean @default(false)
+  defaultJson String? @db.NVarChar(Max)
+  hardMin Decimal? @db.Decimal(24, 8)
+  hardMax Decimal? @db.Decimal(24, 8)
+  normalMin Decimal? @db.Decimal(24, 8)
+  normalMax Decimal? @db.Decimal(24, 8)
+  precision Int @default(0)
+  textLength Int @default(400)
+  displayOrder Int @default(0)
+  options OperationalCaptureOption[]
+  values OperationalCaptureValue[]
+  @@unique([versionId, code])
+  @@index([sectionId, displayOrder])
+  @@map("operational_capture_fields")
+}
+
+model OperationalCaptureOption {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  fieldId String @db.NVarChar(64)
+  field OperationalCaptureField @relation(fields: [fieldId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  code String @db.NVarChar(48)
+  nameAr String @db.NVarChar(160)
+  nameEn String @db.NVarChar(160)
+  displayOrder Int @default(0)
+  enabled Boolean @default(true)
+  selections OperationalCaptureSelection[]
+  @@unique([fieldId, code])
+  @@map("operational_capture_options")
+}
+
+model OperationalCaptureCounter {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  versionId String @db.NVarChar(64)
+  version OperationalCaptureVersion @relation(fields: [versionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unitId String @db.NVarChar(64)
+  unit Unit @relation(fields: [unitId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  code String @db.NVarChar(48)
+  nameAr String @db.NVarChar(160)
+  nameEn String @db.NVarChar(160)
+  unitCode String @db.NVarChar(50)
+  unitLabel String @db.NVarChar(100)
+  kind String @db.NVarChar(20)
+  mode String @db.NVarChar(16)
+  precision Int @default(0)
+  allowReset Boolean @default(false)
+  rolloverAt Decimal? @db.Decimal(24, 8)
+  ceilingCode String? @db.NVarChar(48)
+  displayOrder Int @default(0)
+  readings OperationalCaptureReading[]
+  @@unique([versionId, code])
+  @@map("operational_capture_counters")
+}
+
+model OperationalCaptureRecord {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  companyId String @db.NVarChar(64)
+  company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branchId String @db.NVarChar(64)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recordNumber String @db.NVarChar(50)
+  requestId String @db.NVarChar(100)
+  requestHash String @db.Char(64)
+  currentRevision Int @default(1)
+  createdAt DateTime @default(now())
+  revisions OperationalCaptureRevision[]
+  @@unique([companyId, branchId, recordNumber])
+  @@unique([companyId, branchId, requestId])
+  @@map("operational_capture_records")
+}
+
+model OperationalCaptureRevision {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  recordId String @db.NVarChar(64)
+  record OperationalCaptureRecord @relation(fields: [recordId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  versionId String @db.NVarChar(64)
+  version OperationalCaptureVersion @relation(fields: [versionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  companyId String @db.NVarChar(64)
+  company Company @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branchId String @db.NVarChar(64)
+  branch Branch @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  departmentId String? @db.NVarChar(64)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  machineId String? @db.NVarChar(64)
+  machine Machine? @relation(fields: [machineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  lineId String? @db.NVarChar(64)
+  line ProductionLine? @relation(fields: [lineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  runId String? @db.NVarChar(64)
+  run ProductionRun? @relation(fields: [runId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  productId String? @db.NVarChar(64)
+  product Product? @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  shiftId String? @db.NVarChar(64)
+  shift ProductionShift? @relation(fields: [shiftId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  operatorId String? @db.NVarChar(64)
+  operator OperationalPerson? @relation(fields: [operatorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  recordedById String
+  recorder User @relation("OperationalCaptureRecorder", fields: [recordedById], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  revision Int
+  isCurrent Boolean @default(true)
+  status String @default("DRAFT") @db.NVarChar(16)
+  lockVersion Int @default(0)
+  productionDate DateTime @db.Date
+  shiftDate DateTime? @db.Date
+  observedAt DateTime
+  recordedAt DateTime @default(now())
+  contextSnapshot String @db.NVarChar(Max)
+  batch String? @db.NVarChar(80)
+  notes String? @db.NVarChar(2000)
+  correctionReason String? @db.NVarChar(1000)
+  submittedAt DateTime?
+  submittedById String? @db.NVarChar(64)
+  reviewedAt DateTime?
+  reviewedById String? @db.NVarChar(64)
+  reviewNotes String? @db.NVarChar(1000)
+  lockedAt DateTime?
+  lockedById String? @db.NVarChar(64)
+  updatedAt DateTime @updatedAt
+  values OperationalCaptureValue[]
+  materials OperationalCaptureMaterial[]
+  downtime OperationalCaptureDowntime[]
+  readings OperationalCaptureReading[]
+  @@unique([recordId, revision])
+  @@index([companyId, branchId, isCurrent, productionDate, id], map: "opcap_revision_date_idx")
+  @@index([companyId, branchId, isCurrent, status, productionDate], map: "opcap_revision_status_idx")
+  @@index([versionId, productionDate])
+  @@map("operational_capture_revisions")
+}
+
+model OperationalCaptureValue {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  revisionId String @db.NVarChar(64)
+  revision OperationalCaptureRevision @relation(fields: [revisionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  fieldId String @db.NVarChar(64)
+  field OperationalCaptureField @relation(fields: [fieldId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  inspectionId String? @db.NVarChar(64)
+  inspection ProductionInspection? @relation(fields: [inspectionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  numberValue Decimal? @db.Decimal(24, 8)
+  integerValue BigInt?
+  booleanValue Boolean?
+  textValue String? @db.NVarChar(2000)
+  dateValue DateTime? @db.Date
+  timeValue String? @db.VarChar(8)
+  timestampValue DateTime?
+  abnormal Boolean @default(false)
+  exceptionReason String? @db.NVarChar(1000)
+  observedAt DateTime?
+  result String? @db.NVarChar(12)
+  selections OperationalCaptureSelection[]
+  @@unique([revisionId, fieldId])
+  @@index([fieldId, revisionId])
+  @@map("operational_capture_values")
+}
+
+model OperationalCaptureSelection {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  valueId String @db.NVarChar(64)
+  value OperationalCaptureValue @relation(fields: [valueId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  optionId String @db.NVarChar(64)
+  option OperationalCaptureOption @relation(fields: [optionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  @@unique([valueId, optionId])
+  @@map("operational_capture_selections")
+}
+
+model OperationalCaptureMaterial {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  revisionId String @db.NVarChar(64)
+  revision OperationalCaptureRevision @relation(fields: [revisionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  productId String @db.NVarChar(64)
+  product Product @relation(fields: [productId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  unitId String @db.NVarChar(64)
+  unit Unit @relation(fields: [unitId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  issueLineId String? @db.NVarChar(64)
+  issueLine ProductionMaterialDocumentLine? @relation(fields: [issueLineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  generalIssueLineId String? @db.NVarChar(64)
+  generalIssueLine GeneralInventoryIssueLine? @relation(fields: [generalIssueLineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  itemCode String @db.NVarChar(100)
+  itemName String @db.NVarChar(250)
+  unitCode String @db.NVarChar(50)
+  baseUnitCode String? @db.NVarChar(50)
+  quantity Decimal @db.Decimal(24, 8)
+  baseQuantity Decimal? @db.Decimal(32, 14)
+  quality String? @db.NVarChar(16)
+  lot String? @db.NVarChar(80)
+  batch String? @db.NVarChar(80)
+  notes String? @db.NVarChar(1000)
+  @@index([revisionId])
+  @@map("operational_capture_materials")
+}
+
+model OperationalCaptureDowntime {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  revisionId String @db.NVarChar(64)
+  revision OperationalCaptureRevision @relation(fields: [revisionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  machineId String? @db.NVarChar(64)
+  machine Machine? @relation(fields: [machineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reasonId String @db.NVarChar(64)
+  reason OperationalLossReason @relation(fields: [reasonId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  logId String? @db.NVarChar(64)
+  log DowntimeLog? @relation(fields: [logId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  segmentId String? @db.NVarChar(64)
+  segment DowntimeSegment? @relation(fields: [segmentId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  maintenanceRequestId String? @db.NVarChar(64)
+  request MaintenanceRequest? @relation(fields: [maintenanceRequestId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  startedAt DateTime
+  endedAt DateTime?
+  durationMinutes Decimal? @db.Decimal(18, 4)
+  reasonCode String @db.NVarChar(50)
+  reasonCategory String @db.NVarChar(50)
+  reasonAr String @db.NVarChar(160)
+  reasonEn String @db.NVarChar(160)
+  notes String? @db.NVarChar(1000)
+  @@index([revisionId, startedAt])
+  @@map("operational_capture_downtimes")
+}
+
+model OperationalCaptureReading {
+  id String @id @default(cuid()) @db.NVarChar(64)
+  revisionId String @db.NVarChar(64)
+  revision OperationalCaptureRevision @relation(fields: [revisionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  counterId String @db.NVarChar(64)
+  counter OperationalCaptureCounter @relation(fields: [counterId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  machineId String? @db.NVarChar(64)
+  machine Machine? @relation(fields: [machineId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  outputEventId String? @db.NVarChar(64)
+  output ProductionOutputEvent? @relation(fields: [outputEventId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  openedAt DateTime?
+  closedAt DateTime?
+  opening Decimal? @db.Decimal(24, 8)
+  closing Decimal @db.Decimal(24, 8)
+  difference Decimal? @db.Decimal(24, 8)
+  exception String? @db.NVarChar(16)
+  exceptionReason String? @db.NVarChar(1000)
+  @@unique([revisionId, counterId])
+  @@map("operational_capture_readings")
 }

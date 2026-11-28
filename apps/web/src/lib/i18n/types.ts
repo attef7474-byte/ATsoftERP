@@ -53,6 +53,7 @@ export type TranslationNamespace =
   | 'physicalCount'
   | 'varianceControl'
   | 'errorDialog'
+  | 'operationalCapture'
   | 'production'
   | 'productionCostTransaction'
   | 'productionCostCalculation'

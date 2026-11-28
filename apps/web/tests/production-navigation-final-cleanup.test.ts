@@ -1,5 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import en from '../src/lib/i18n/locales/en';
+import ar from '../src/lib/i18n/locales/ar';
+import { isResolvedTranslation, resolveTranslation } from '../src/lib/i18n/translation-core';
 import {
   sidebarGroups,
   isSidebarItemVisible,
@@ -97,6 +100,15 @@ const CANONICAL: Array<{ id: string; route: string; labelKey: string; page: stri
   },
 ];
 
+const CAPTURE_WORKSPACES = [
+  { id: 'prd-opcap-entry', route: '/admin/production/operational-entry', labelKey: 'operationalCapture.entry', permissions: ['operational-record:create', 'operational-record:update-draft'] },
+  { id: 'prd-opcap-records', route: '/admin/production/operational-records', labelKey: 'operationalCapture.records', permissions: ['operational-record:read'] },
+  { id: 'prd-opcap-templates', route: '/admin/production/operational-templates', labelKey: 'operationalCapture.templates', permissions: ['operational-template:read'] },
+  { id: 'prd-opcap-reports', route: '/admin/production/operational-reports', labelKey: 'operationalCapture.reports', permissions: ['operational-report:read'] },
+];
+const monitoringIndex = CANONICAL.findIndex(item => item.id === 'prd-monitoring');
+const expectedWorkspaces = [...CANONICAL.slice(0, monitoringIndex), ...CAPTURE_WORKSPACES, ...CANONICAL.slice(monitoringIndex)];
+
 /** Legacy routes retired from the sidebar; each must remain a redirect stub. */
 const LEGACY_REDIRECTS: Array<{ route: string; page: string; target: string }> = [
   { route: '/admin/production/units', page: 'src/app/admin/production/units/page.tsx', target: '/admin/production/product-definitions?tab=units' },
@@ -139,13 +151,13 @@ describe('Production navigation final cleanup', () => {
     expect(productionGroup.children).toBeUndefined();
   });
 
-  it('NAV03 exposes the 8 canonical workspaces and monitoring', () => {
-    expect(productionItems).toHaveLength(9);
+  it('NAV03 exposes the production workspaces, monitoring and operational capture', () => {
+    expect(productionItems).toHaveLength(13);
   });
 
   it('NAV04 lists the workspaces in the mandated canonical order', () => {
-    expect(productionItems.map((i) => i.route)).toEqual(CANONICAL.map((c) => c.route));
-    expect(productionItems.map((i) => i.id)).toEqual(CANONICAL.map((c) => c.id));
+    expect(productionItems.map((i) => i.route)).toEqual(expectedWorkspaces.map((c) => c.route));
+    expect(productionItems.map((i) => i.id)).toEqual(expectedWorkspaces.map((c) => c.id));
   });
 
   it('NAV05 never repeats a production destination or id', () => {
@@ -177,10 +189,23 @@ describe('Production navigation final cleanup', () => {
     }
   });
 
-  it('NAV09 every workspace reuses a production.*Workspace label key', () => {
-    expect(productionItems.map((i) => i.labelKey)).toEqual(CANONICAL.map((c) => c.labelKey));
-    for (const key of productionItems.map((i) => i.labelKey)) {
+  it('NAV09 has canonical workspace labels and matching operational-capture permissions', () => {
+    expect(productionItems.map((i) => i.labelKey)).toEqual(expectedWorkspaces.map((c) => c.labelKey));
+    for (const key of CANONICAL.map((i) => i.labelKey)) {
       expect(key).toMatch(/^production\.[a-zA-Z]+Workspace$/);
+    }
+  });
+
+  it('Operational capture links go to real pages and require the matching workspace grants', () => {
+    for (const expected of CAPTURE_WORKSPACES) {
+      const item = productionItems.find(row => row.id === expected.id);
+      expect(item?.permissions).toEqual(expected.permissions);
+      expect(exists('src/app' + expected.route + '/page.tsx')).toBe(true);
+      const enLabel = resolveTranslation(en, 'en', expected.labelKey);
+      const arLabel = resolveTranslation(ar, 'ar', expected.labelKey);
+      expect(isResolvedTranslation(enLabel, expected.labelKey)).toBe(true);
+      expect(isResolvedTranslation(arLabel, expected.labelKey)).toBe(true);
+      expect(arLabel).not.toBe(enLabel);
     }
   });
 
@@ -314,7 +339,7 @@ describe('Production navigation final cleanup', () => {
   });
 
   it('NAV27 every redirect target is a canonical workspace root, never another legacy stub', () => {
-    const canonicalRoutes = new Set(CANONICAL.map((c) => c.route));
+    const canonicalRoutes = new Set(expectedWorkspaces.map((c) => c.route));
     const legacyRoutes = new Set(LEGACY_REDIRECTS.map((l) => l.route));
     for (const legacy of LEGACY_REDIRECTS) {
       const target = legacy.target.split('?')[0];

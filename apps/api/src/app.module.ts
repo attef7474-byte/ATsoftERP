@@ -107,6 +107,7 @@ import { SparePartIssuesModule as StandaloneSparePartIssuesModule } from './modu
 import { ApprovalsModule } from './modules/approvals/approvals.module';
 import { ProductionQualityModule } from './modules/factory/production-quality/production-quality.module';
 import { ProductionCostModule } from './modules/factory/production-cost/production-cost.module';
+import { OperationalCaptureModule } from './modules/factory/operational-capture/operational-capture.module';
 import { ProductionAnalyticsModule } from './modules/factory/production-analytics/production-analytics.module';
 import { OperationalReliabilityModule } from './modules/factory/operational-analytics/reliability/operational-reliability.module';
 import { ShiftHandoversModule } from './modules/factory/production/shift-handovers/shift-handovers.module';
@@ -178,6 +179,7 @@ import { PerformanceModule } from './modules/performance/performance.module';
     ProductionQualityModule,
     ProductionCostModule,
     ProductionAnalyticsModule,
+    OperationalCaptureModule,
     OperationalReliabilityModule,
     ShiftHandoversModule,
     OperationalOverheadModule,

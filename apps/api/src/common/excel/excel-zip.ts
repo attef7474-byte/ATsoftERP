@@ -11,7 +11,7 @@ function crc32(bytes: Buffer): number {
 }
 
 /** Inspect and bounded-inflate before ExcelJS can allocate worksheet/shared-string objects. No extraction. */
-export function assertSafeXlsxZip(buffer: Buffer): void {
+export function assertSafeXlsxZip(buffer: Buffer, maxColumns: number = EXCEL_LIMITS.columns): void {
   if (!Buffer.isBuffer(buffer) || buffer.length < 22 || buffer.length > EXCEL_LIMITS.fileBytes) throw excelFailure('excelFileLimit');
   let end = -1;
   for (let at = buffer.length - 22; at >= Math.max(0, buffer.length - 65557); at--) {
@@ -45,13 +45,13 @@ export function assertSafeXlsxZip(buffer: Buffer): void {
       if (/<!DOCTYPE|<!ENTITY|TargetMode\s*=\s*["']External["']/i.test(xml)) throw invalid();
       if (/xl\/worksheets\/sheet\d+\.xml$/i.test(name)) {
         for (const match of xml.matchAll(/\bref="([A-Z]+)(\d+)(?::([A-Z]+)(\d+))?"/g)) {
-          for (const letters of [match[1], match[3]].filter(Boolean)) { let column = 0; for (const letter of letters) column = column * 26 + letter.charCodeAt(0) - 64; if (column > EXCEL_LIMITS.columns) throw excelFailure('excelRowLimit'); }
+          for (const letters of [match[1], match[3]].filter(Boolean)) { let column = 0; for (const letter of letters) column = column * 26 + letter.charCodeAt(0) - 64; if (column > maxColumns) throw excelFailure('excelRowLimit'); }
           if (Number(match[2]) > 1001 || Number(match[4] || 0) > 1001) throw excelFailure('excelRowLimit');
         }
-        const cells = xml.match(/<c\b/g) || []; if (cells.length > 1001 * EXCEL_LIMITS.columns) throw excelFailure('excelRowLimit');
+        const cells = xml.match(/<c\b/g) || []; if (cells.length > 1001 * maxColumns) throw excelFailure('excelRowLimit');
         for (const match of xml.matchAll(/\br="([A-Z]+)(\d+)"/g)) {
           let column = 0; for (const letter of match[1]) column = column * 26 + letter.charCodeAt(0) - 64;
-          if (column > EXCEL_LIMITS.columns || Number(match[2]) > 1001) throw excelFailure('excelRowLimit');
+          if (column > maxColumns || Number(match[2]) > 1001) throw excelFailure('excelRowLimit');
         }
         for (const match of xml.matchAll(/<row\b[^>]*\br="(\d+)"/g)) if (Number(match[1]) > 1001) throw excelFailure('excelRowLimit');
       }

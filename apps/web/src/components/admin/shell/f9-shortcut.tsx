@@ -7,6 +7,7 @@ import { ActionSearchIcon } from '../admin-action-bar';
 export function useF9Shortcut(onToggle: () => void) {
   useEffect(() => {
     const handleGlobalKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       const tag = (event.target as HTMLElement)?.tagName;
       const isInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       if (event.key === 'F9') {

@@ -111,7 +111,9 @@ async function bootstrap() {
   }
 
   const port = process.env.PORT || 4000;
-  await app.listen(port);
+  const bindHost = process.env.API_BIND_HOST;
+  if (bindHost) await app.listen(port, bindHost);
+  else await app.listen(port);
   console.log(`Server running on http://localhost:${port}`);
   if (swaggerEnabled) {
     console.log(`Swagger docs at http://localhost:${port}/api/docs`);
