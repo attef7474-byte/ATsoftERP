@@ -16,6 +16,8 @@ describe('PerformanceScoringService - additional Phase 3 gates', () => {
       performanceProfileKpiWeight: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
       performanceKpiScoringRule: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
       productionPerformanceTarget: { findMany: jest.fn() },
+      $queryRaw: jest.fn().mockResolvedValue([{ result: 0 }]),
+      $transaction: jest.fn().mockImplementation(async (cb: any) => cb(prisma)),
     };
     audit = { logBusiness: jest.fn().mockResolvedValue(undefined) };
     contextService = { resolve: jest.fn() };

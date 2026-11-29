@@ -1,4 +1,4 @@
-import { IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { Type } from 'class-transformer';
 
 const STATUSES = ['DRAFT','ACTIVE','INACTIVE','SUPERSEDED'] as const;
@@ -54,6 +54,12 @@ export class UpdatePerformanceWeightDto {
   @IsOptional() @IsDateString() effectiveTo?: string;
   @IsOptional() @IsString() @MaxLength(1000) reason?: string;
   @IsOptional() @IsString() @MaxLength(2000) notes?: string;
+}
+
+export class ActivatePerformanceWeightSetDto {
+  @IsString() performanceProfileId!: string;
+  @IsArray() @ArrayMinSize(1) @IsString({ each: true }) weightIds!: string[];
+  @IsOptional() @IsString() @MaxLength(1000) reason?: string;
 }
 export class CreatePerformanceScoringRuleDto {
   @IsString() kpiDefinitionId!: string;

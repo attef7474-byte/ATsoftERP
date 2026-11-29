@@ -129,6 +129,8 @@ const navigation: Pick<LocaleTranslations, 'navigation' | 'f9' | 'workspace' | '
         performanceCoverage: 'تغطية الموظفين',
         performanceKpiCoverage: 'جودة بيانات مؤشرات الأداء',
         performanceScoring: 'تقييم الأداء',
+  performanceDaily: 'الأداء اليومي',
+  performanceCalculationRuns: 'عمليات الحساب',
         operationsReport: 'العمليات عابرة المجالات',
         maintenanceReports: 'تقارير الصيانة',
         inventoryReports: 'تقارير المخزون',

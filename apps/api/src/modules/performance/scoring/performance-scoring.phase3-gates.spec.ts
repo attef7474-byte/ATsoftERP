@@ -32,6 +32,8 @@ function mk(){
     performanceProfileKpiWeight:{findFirst:jest.fn(),findMany:emptyMany(),create:jest.fn(),update:jest.fn(),count:jest.fn()},
     performanceKpiScoringRule:{findFirst:jest.fn(),findMany:emptyMany(),create:jest.fn(),update:jest.fn(),count:jest.fn()},
     productionPerformanceTarget:{findMany:emptyMany()},
+    $queryRaw: jest.fn().mockResolvedValue([{ result: 0 }]),
+    $transaction: jest.fn().mockImplementation(async (cb: any) => cb(prisma)),
   };
   const audit:any={logBusiness:jest.fn().mockResolvedValue(undefined)};
   const contextService:any={resolve:jest.fn()};
@@ -45,7 +47,7 @@ describe('Phase 3 checklist gates', () => {
   it('WEIGHT_100_ACTIVATION=PASS exactly 100.0000', async () => {
     const {prisma,svc}=mk();
     const existing={id:'w1',companyId:'A',performanceProfileId:'p1',kpiDefinitionId:'k1',status:'DRAFT',weightPercent:D('100.0000'),effectiveFrom:d('2026-01-01'),effectiveTo:null};
-    prisma.performanceProfileKpiWeight.findFirst.mockResolvedValueOnce(existing).mockResolvedValueOnce(null);
+    prisma.performanceProfileKpiWeight.findFirst.mockResolvedValueOnce(existing).mockResolvedValueOnce(existing).mockResolvedValueOnce(null);
     prisma.performanceProfileKpiWeight.update.mockResolvedValueOnce({...existing,status:'ACTIVE'});
     prisma.performanceProfileKpiWeight.findMany.mockResolvedValue([{weightPercent:D('100.0000')}]);
     const row=await svc.activateWeight('w1',ctxA,'u1');

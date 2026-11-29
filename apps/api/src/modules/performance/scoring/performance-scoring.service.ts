@@ -51,7 +51,8 @@ export class PerformanceScoringService {
     return { effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] };
   }
 
-  private async assertNoOverlap(model: 'performanceKpiTarget' | 'performanceProfileKpiWeight' | 'performanceKpiScoringRule', where: any, from: Date, to: Date | null, excludeId?: string) {
+  private async assertNoOverlap(model: 'performanceKpiTarget' | 'performanceProfileKpiWeight' | 'performanceKpiScoringRule', where: any, from: Date, to: Date | null, excludeId?: string, db?: any) {
+    const client = db ?? this.prisma;
     const overlapWhere: any = {
       ...where,
       deletedAt: null,
@@ -61,7 +62,7 @@ export class PerformanceScoringService {
     };
     if (!to) delete overlapWhere.effectiveFrom;
     if (excludeId) overlapWhere.id = { not: excludeId };
-    const existing = await (this.prisma as any)[model].findFirst({ where: overlapWhere, select: { id: true, effectiveFrom: true, effectiveTo: true, revision: true, status: true } });
+    const existing = await (client as any)[model].findFirst({ where: overlapWhere, select: { id: true, effectiveFrom: true, effectiveTo: true, revision: true, status: true } });
     if (existing) throw this.bad('effectiveFrom', 'validation.overlap', 'Overlapping active/draft configuration exists for the same scope');
   }
 
@@ -209,16 +210,27 @@ export class PerformanceScoringService {
     if (weightPercent.lessThan(0) || weightPercent.greaterThan(100)) throw this.bad('weightPercent', 'validation.outOfRange', 'weightPercent must be between 0 and 100');
     const isInformational = Boolean(dto.isInformational);
     if (isInformational && !weightPercent.equals(0)) throw this.bad('weightPercent', 'validation.invalidValue', 'Informational KPI weight must be 0');
-    await this.assertNoOverlap('performanceProfileKpiWeight', { companyId: ctx.companyId, performanceProfileId: profile.id, kpiDefinitionId: kpi.id }, effectiveFrom, effectiveTo);
-    const row = await this.prisma.performanceProfileKpiWeight.create({
-      data: {
-        companyId: ctx.companyId, performanceProfileId: profile.id, kpiDefinitionId: kpi.id,
-        weightPercent, isRequired: Boolean(dto.isRequired), isInformational,
-        effectiveFrom, effectiveTo, revision: Number(dto.revision) || 1, status: 'DRAFT',
-        reason: dto.reason?.trim() || null, notes: dto.notes?.trim() || null,
-        createdById: userId ?? null, updatedById: userId ?? null,
-      },
-    });
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const lockResource = `ATSOFT:PERF:WEIGHT_SET:${ctx.companyId}:${profile.id}`;
+      const lockRows = await tx.$queryRaw<Array<{ result: number }>>`
+        DECLARE @result int;
+        EXEC @result = sp_getapplock @Resource = ${lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        SELECT @result AS result;
+      `;
+      if ((lockRows[0]?.result ?? -999) < 0) throw this.bad('performanceProfileId', 'concurrency.lockTimeout', 'Could not acquire weight-set mutation lock');
+      await this.assertNoOverlap('performanceProfileKpiWeight', { companyId: ctx.companyId, performanceProfileId: profile.id, kpiDefinitionId: kpi.id }, effectiveFrom, effectiveTo, undefined, tx);
+      return tx.performanceProfileKpiWeight.create({
+        data: {
+          companyId: ctx.companyId, performanceProfileId: profile.id, kpiDefinitionId: kpi.id,
+          weightPercent, isRequired: Boolean(dto.isRequired), isInformational,
+          effectiveFrom, effectiveTo, revision: Number(dto.revision) || 1, status: 'DRAFT',
+          reason: dto.reason?.trim() || null, notes: dto.notes?.trim() || null,
+          createdById: userId ?? null, updatedById: userId ?? null,
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
+
     await this.auditBusiness(ctx, userId, 'CREATE', 'PerformanceProfileKpiWeight', row.id, null, { performanceProfileId: profile.id, kpiDefinitionId: kpi.id, weightPercent: row.weightPercent.toString(), status: row.status, revision: row.revision, effectiveFrom: row.effectiveFrom, effectiveTo: row.effectiveTo });
     return row;
   }
@@ -227,32 +239,49 @@ export class PerformanceScoringService {
     const existing = await this.prisma.performanceProfileKpiWeight.findFirst({ where: { id, companyId: ctx.companyId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ messageKey: 'performance.weightNotFound', message: 'Performance KPI weight not found' });
     if (existing.status !== 'DRAFT') throw this.bad('status', 'validation.invalidState', 'Only DRAFT weights can be edited; create a new revision');
-    const effectiveFrom = dto.effectiveFrom ? this.parseDate(dto.effectiveFrom, 'effectiveFrom')! : existing.effectiveFrom;
-    const effectiveTo = dto.effectiveTo !== undefined ? this.parseDate(dto.effectiveTo, 'effectiveTo', false) : existing.effectiveTo;
-    if (effectiveTo && effectiveTo <= effectiveFrom) throw this.bad('effectiveTo', 'validation.invalidRange', 'effectiveTo must be after effectiveFrom');
-    const data: any = { updatedById: userId ?? null, effectiveFrom, effectiveTo };
-    if (dto.weightPercent !== undefined) {
-      const w = D(dto.weightPercent); if (w.lessThan(0) || w.greaterThan(100)) throw this.bad('weightPercent', 'validation.outOfRange', 'weightPercent must be between 0 and 100'); data.weightPercent = w;
-    }
-    if (dto.isRequired !== undefined) data.isRequired = Boolean(dto.isRequired);
-    if (dto.isInformational !== undefined) data.isInformational = Boolean(dto.isInformational);
-    const finalWeight = (data.weightPercent ?? existing.weightPercent) as Prisma.Decimal;
-    const finalInfo = data.isInformational ?? existing.isInformational;
-    if (finalInfo && !finalWeight.equals(0)) throw this.bad('weightPercent', 'validation.invalidValue', 'Informational KPI weight must be 0');
-    if (dto.reason !== undefined) data.reason = dto.reason?.trim() || null;
-    if (dto.notes !== undefined) data.notes = dto.notes?.trim() || null;
-    await this.assertNoOverlap('performanceProfileKpiWeight', { companyId: ctx.companyId, performanceProfileId: existing.performanceProfileId, kpiDefinitionId: existing.kpiDefinitionId }, effectiveFrom, effectiveTo, id);
-    const row = await this.prisma.performanceProfileKpiWeight.update({ where: { id }, data });
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const lockResource = `ATSOFT:PERF:WEIGHT_SET:${ctx.companyId}:${existing.performanceProfileId}`;
+      const lockRows = await tx.$queryRaw<Array<{ result: number }>>`
+        DECLARE @result int;
+        EXEC @result = sp_getapplock @Resource = ${lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        SELECT @result AS result;
+      `;
+      if ((lockRows[0]?.result ?? -999) < 0) throw this.bad('performanceProfileId', 'concurrency.lockTimeout', 'Could not acquire weight-set mutation lock');
+
+      const current = await tx.performanceProfileKpiWeight.findFirst({ where: { id, companyId: ctx.companyId, deletedAt: null } });
+      if (!current) throw new NotFoundException({ messageKey: 'performance.weightNotFound', message: 'Performance KPI weight not found' });
+      if (current.status !== 'DRAFT') throw this.bad('status', 'validation.invalidState', 'Only DRAFT weights can be edited; create a new revision');
+
+      const effectiveFrom = dto.effectiveFrom ? this.parseDate(dto.effectiveFrom, 'effectiveFrom')! : current.effectiveFrom;
+      const effectiveTo = dto.effectiveTo !== undefined ? this.parseDate(dto.effectiveTo, 'effectiveTo', false) : current.effectiveTo;
+      if (effectiveTo && effectiveTo <= effectiveFrom) throw this.bad('effectiveTo', 'validation.invalidRange', 'effectiveTo must be after effectiveFrom');
+      const data: any = { updatedById: userId ?? null, effectiveFrom, effectiveTo };
+      if (dto.weightPercent !== undefined) {
+        const w = D(dto.weightPercent); if (w.lessThan(0) || w.greaterThan(100)) throw this.bad('weightPercent', 'validation.outOfRange', 'weightPercent must be between 0 and 100'); data.weightPercent = w;
+      }
+      if (dto.isRequired !== undefined) data.isRequired = Boolean(dto.isRequired);
+      if (dto.isInformational !== undefined) data.isInformational = Boolean(dto.isInformational);
+      const finalWeight = (data.weightPercent ?? current.weightPercent) as Prisma.Decimal;
+      const finalInfo = data.isInformational ?? current.isInformational;
+      if (finalInfo && !finalWeight.equals(0)) throw this.bad('weightPercent', 'validation.invalidValue', 'Informational KPI weight must be 0');
+      if (dto.reason !== undefined) data.reason = dto.reason?.trim() || null;
+      if (dto.notes !== undefined) data.notes = dto.notes?.trim() || null;
+      await this.assertNoOverlap('performanceProfileKpiWeight', { companyId: ctx.companyId, performanceProfileId: current.performanceProfileId, kpiDefinitionId: current.kpiDefinitionId }, effectiveFrom, effectiveTo, id, tx);
+      return tx.performanceProfileKpiWeight.update({ where: { id }, data });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
+
     await this.auditBusiness(ctx, userId, 'UPDATE', 'PerformanceProfileKpiWeight', id, { weightPercent: existing.weightPercent.toString(), status: existing.status, effectiveFrom: existing.effectiveFrom, effectiveTo: existing.effectiveTo }, { weightPercent: row.weightPercent.toString(), status: row.status, effectiveFrom: row.effectiveFrom, effectiveTo: row.effectiveTo });
     return row;
   }
 
-  private async assertProfileWeightTotal(profileId: string, companyId: string, at: Date) {
-    const weights = await this.prisma.performanceProfileKpiWeight.findMany({
+  private async assertProfileWeightTotal(profileId: string, companyId: string, at: Date, db?: any) {
+    const client = db ?? this.prisma;
+    const weights = await client.performanceProfileKpiWeight.findMany({
       where: { companyId, performanceProfileId: profileId, deletedAt: null, status: "ACTIVE", effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
       select: { weightPercent: true },
     });
-    const sum = weights.reduce((a, w) => a.plus(new Prisma.Decimal(w.weightPercent)), D0).toDecimalPlaces(4);
+    const sum = weights.reduce((a: Prisma.Decimal, w: any) => a.plus(new Prisma.Decimal(w.weightPercent)), D0).toDecimalPlaces(4);
     if (!decEq(sum, D100)) {
       throw this.bad('weightPercent', 'validation.invalidWeightTotal', `Active weight total must be 100. Current total: ${sum.toString()}`);
     }
@@ -263,14 +292,26 @@ export class PerformanceScoringService {
     const existing = await this.prisma.performanceProfileKpiWeight.findFirst({ where: { id, companyId: ctx.companyId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ messageKey: 'performance.weightNotFound', message: 'Performance KPI weight not found' });
     if (existing.status === 'ACTIVE') throw this.bad('status', 'validation.invalidState', 'Weight is already active');
-    await this.assertNoOverlap('performanceProfileKpiWeight', { companyId: ctx.companyId, performanceProfileId: existing.performanceProfileId, kpiDefinitionId: existing.kpiDefinitionId }, existing.effectiveFrom, existing.effectiveTo, id);
-    const row = await this.prisma.performanceProfileKpiWeight.update({ where: { id }, data: { status: 'ACTIVE', updatedById: userId ?? null } });
-    try {
-      await this.assertProfileWeightTotal(existing.performanceProfileId, ctx.companyId, existing.effectiveFrom);
-    } catch (e) {
-      await this.prisma.performanceProfileKpiWeight.update({ where: { id }, data: { status: 'DRAFT', updatedById: userId ?? null } });
-      throw e;
-    }
+
+    const row = await this.prisma.$transaction(async (tx) => {
+      const lockResource = `ATSOFT:PERF:WEIGHT_SET:${ctx.companyId}:${existing.performanceProfileId}`;
+      const lockRows = await tx.$queryRaw<Array<{ result: number }>>`
+        DECLARE @result int;
+        EXEC @result = sp_getapplock @Resource = ${lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        SELECT @result AS result;
+      `;
+      if ((lockRows[0]?.result ?? -999) < 0) throw this.bad('performanceProfileId', 'concurrency.lockTimeout', 'Could not acquire weight-set mutation lock');
+
+      const current = await tx.performanceProfileKpiWeight.findFirst({ where: { id, companyId: ctx.companyId, deletedAt: null } });
+      if (!current) throw new NotFoundException({ messageKey: 'performance.weightNotFound', message: 'Performance KPI weight not found' });
+      if (current.status === 'ACTIVE') throw this.bad('status', 'validation.invalidState', 'Weight is already active');
+      await this.assertNoOverlap('performanceProfileKpiWeight', { companyId: ctx.companyId, performanceProfileId: current.performanceProfileId, kpiDefinitionId: current.kpiDefinitionId }, current.effectiveFrom, current.effectiveTo, id, tx);
+      const updated = await tx.performanceProfileKpiWeight.update({ where: { id }, data: { status: 'ACTIVE', updatedById: userId ?? null } });
+      // Validate total inside same tx; rollback on failure.
+      await this.assertProfileWeightTotal(current.performanceProfileId, ctx.companyId, current.effectiveFrom, tx);
+      return updated;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
+
     await this.auditBusiness(ctx, userId, 'ACTIVATE', 'PerformanceProfileKpiWeight', id, { status: existing.status }, { status: row.status, weightPercent: row.weightPercent.toString() });
     return row;
   }
@@ -279,9 +320,201 @@ export class PerformanceScoringService {
     const existing = await this.prisma.performanceProfileKpiWeight.findFirst({ where: { id, companyId: ctx.companyId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ messageKey: 'performance.weightNotFound', message: 'Performance KPI weight not found' });
     if (existing.status === 'INACTIVE') throw this.bad('status', 'validation.invalidState', 'Weight is already inactive');
-    const row = await this.prisma.performanceProfileKpiWeight.update({ where: { id }, data: { status: 'INACTIVE', updatedById: userId ?? null } });
+    const row = await this.prisma.$transaction(async (tx) => {
+      const lockResource = `ATSOFT:PERF:WEIGHT_SET:${ctx.companyId}:${existing.performanceProfileId}`;
+      const lockRows = await tx.$queryRaw<Array<{ result: number }>>`
+        DECLARE @result int;
+        EXEC @result = sp_getapplock @Resource = ${lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        SELECT @result AS result;
+      `;
+      if ((lockRows[0]?.result ?? -999) < 0) throw this.bad('performanceProfileId', 'concurrency.lockTimeout', 'Could not acquire weight-set mutation lock');
+      return tx.performanceProfileKpiWeight.update({ where: { id }, data: { status: 'INACTIVE', updatedById: userId ?? null } });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
     await this.auditBusiness(ctx, userId, 'DEACTIVATE', 'PerformanceProfileKpiWeight', id, { status: existing.status }, { status: row.status });
     return row;
+  }
+
+  /**
+   * Atomically activate a complete KPI weight set for a profile.
+   * Resolves Phase 4 compatibility: single-weight activation rejects partial totals,
+   * so a complete 100.0000% set must be activated in one transaction.
+   */
+  async activateWeightSet(dto: any, ctx: ActiveOperationalContext, userId?: string) {
+    const profileId = String(dto?.performanceProfileId || '');
+    const weightIds: string[] = Array.isArray(dto?.weightIds) ? dto.weightIds.map((x: any) => String(x)) : [];
+    const reason = dto?.reason?.trim() || null;
+    if (!profileId) throw this.bad('performanceProfileId', 'validation.required', 'performanceProfileId is required');
+    if (!weightIds.length) throw this.bad('weightIds', 'validation.required', 'weightIds is required');
+    const uniqueIds: string[] = Array.from(new Set(weightIds));
+    if (uniqueIds.length !== weightIds.length) throw this.bad('weightIds', 'validation.duplicate', 'Duplicate weightIds are not allowed');
+
+    await this.assertProfile(ctx.companyId, profileId);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Concurrency fence: serialize weight-set activation per company/profile.
+      const lockResource = `ATSOFT:PERF:WEIGHT_SET:${ctx.companyId}:${profileId}`;
+      const lockRows = await tx.$queryRaw<Array<{ result: number }>>`
+        DECLARE @result int;
+        EXEC @result = sp_getapplock @Resource = ${lockResource}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 10000;
+        SELECT @result AS result;
+      `;
+      if (lockRows[0]?.result < 0) throw this.bad('performanceProfileId', 'concurrency.lockTimeout', 'Could not acquire weight-set activation lock');
+
+      const rows = await tx.performanceProfileKpiWeight.findMany({
+        where: { id: { in: uniqueIds }, companyId: ctx.companyId, deletedAt: null },
+        include: { kpiDefinition: { select: { id: true, code: true } } },
+      });
+      if (rows.length !== uniqueIds.length) {
+        const found = new Set(rows.map((r: any) => r.id));
+        const missing = uniqueIds.filter((id) => !found.has(id));
+        throw this.bad('weightIds', 'validation.invalidReference', `Weight(s) not found in active context: ${missing.join(',')}`);
+      }
+
+      for (const row of rows) {
+        if (row.performanceProfileId !== profileId) throw this.bad('weightIds', 'validation.invalidReference', `Weight ${row.id} does not belong to profile ${profileId}`);
+        if (row.status !== 'DRAFT' && row.status !== 'ACTIVE') throw this.bad('weightIds', 'validation.invalidState', `Weight ${row.id} has invalid status ${row.status}`);
+      }
+
+      const effectiveFrom = rows[0].effectiveFrom;
+      const effectiveTo = rows[0].effectiveTo;
+      for (const row of rows) {
+        if (row.effectiveFrom.getTime() !== effectiveFrom.getTime()) throw this.bad('effectiveFrom', 'validation.invalidValue', 'All weights in the set must share the same effectiveFrom');
+        const a = row.effectiveTo?.getTime() ?? null;
+        const b = effectiveTo?.getTime() ?? null;
+        if (a !== b) throw this.bad('effectiveTo', 'validation.invalidValue', 'All weights in the set must share the same effectiveTo');
+      }
+      if (effectiveTo && effectiveTo <= effectiveFrom) throw this.bad('effectiveTo', 'validation.invalidRange', 'effectiveTo must be after effectiveFrom');
+
+      // No duplicate KPI in the set
+      const kpiIds = rows.map((r: any) => r.kpiDefinitionId);
+      const kpiSet = new Set(kpiIds);
+      if (kpiSet.size !== kpiIds.length) throw this.bad('weightIds', 'validation.duplicate', 'Duplicate KPI definition in weight set');
+
+      // Validate total = 100.0000 exactly (Decimal)
+      const total = rows.reduce((acc: Prisma.Decimal, r: any) => acc.plus(new Prisma.Decimal(r.weightPercent)), D0).toDecimalPlaces(4);
+      if (!decEq(total, D100)) {
+        throw this.bad('weightPercent', 'validation.invalidWeightTotal', `Active weight total must be exactly 100.0000. Current total: ${total.toString()}`);
+      }
+
+      // Find overlapping ACTIVE/DRAFT weights not in the target set.
+      const overlapping = await tx.performanceProfileKpiWeight.findMany({
+        where: {
+          companyId: ctx.companyId,
+          performanceProfileId: profileId,
+          deletedAt: null,
+          status: { in: ['DRAFT', 'ACTIVE'] },
+          id: { notIn: uniqueIds },
+          effectiveFrom: effectiveTo ? { lt: effectiveTo } : undefined,
+          AND: [{ OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveFrom } }] }],
+        },
+        select: { id: true, kpiDefinitionId: true, status: true, effectiveFrom: true, effectiveTo: true, revision: true },
+      });
+
+      const newFromMs = effectiveFrom.getTime();
+      const newToMs = effectiveTo ? effectiveTo.getTime() : null;
+      const supersedeIds: string[] = [];
+      const boundaryClose: Array<{ id: string; effectiveTo: Date }> = [];
+      for (const o of overlapping) {
+        const oFrom = o.effectiveFrom.getTime();
+        const oTo = o.effectiveTo ? o.effectiveTo.getTime() : null;
+        const sameWindow = oFrom === newFromMs && oTo === newToMs;
+        if (sameWindow) {
+          // Same-window administrative replacement: supersede old row.
+          supersedeIds.push(o.id);
+          continue;
+        }
+        if (o.status !== 'ACTIVE') {
+          throw this.bad('effectiveFrom', 'validation.overlap', `Overlapping ${o.status} configuration exists for KPI ${o.kpiDefinitionId} (id=${o.id})`);
+        }
+        // Partial overlap on ACTIVE config: preserve historical validity by boundary handling.
+        const startsBefore = oFrom < newFromMs;
+        const endsAfterNew = newToMs === null ? oTo !== null : (oTo === null || oTo > newToMs);
+        const startsAtOrAfterNew = oFrom >= newFromMs;
+        const endsAtOrBeforeNewEnd = newToMs !== null && oTo !== null && oTo <= newToMs;
+        if (startsBefore && !endsAfterNew) {
+          // Old starts before new and ends at/before new end (including same end). Close old at new start.
+          boundaryClose.push({ id: o.id, effectiveTo: effectiveFrom });
+          continue;
+        }
+        if (startsBefore && endsAfterNew) {
+          // Old spans across new window on both sides. Closing at new start preserves prior history but would lose post-new remainder.
+          // Reject explicitly to avoid historical/future configuration loss; require explicit administrative split.
+          throw this.bad('effectiveFrom', 'validation.overlap', `Partial overlap would split historical ACTIVE weight ${o.id}; create explicit period boundaries before activation to preserve historical validity.`);
+        }
+        if (startsAtOrAfterNew && endsAtOrBeforeNewEnd) {
+          // Old is fully inside new window - supersede as replaced by new set.
+          supersedeIds.push(o.id);
+          continue;
+        }
+        if (startsAtOrAfterNew && !endsAtOrBeforeNewEnd) {
+          // Old starts within new window but extends beyond it. Reject to avoid losing future period.
+          throw this.bad('effectiveTo', 'validation.overlap', `Overlapping ACTIVE weight ${o.id} extends beyond new set window; adjust effective periods explicitly to preserve configuration history.`);
+        }
+        throw this.bad('effectiveFrom', 'validation.overlap', `Unsupported overlapping ACTIVE configuration ${o.id}; explicit period adjustment required.`);
+      }
+
+      for (const id of supersedeIds) {
+        await tx.performanceProfileKpiWeight.update({
+          where: { id },
+          data: { status: 'INACTIVE', updatedById: userId ?? null, reason: reason ?? 'Superseded by atomic weight-set activation' },
+        });
+      }
+      for (const bc of boundaryClose) {
+        // Preserve historical period by closing at boundary; do not deactivate entire historical record.
+        await tx.performanceProfileKpiWeight.update({
+          where: { id: bc.id },
+          data: { effectiveTo: bc.effectiveTo, updatedById: userId ?? null, reason: reason ?? 'Boundary-closed by atomic weight-set activation' },
+        });
+      }
+
+      const activated: any[] = [];
+      for (const row of rows) {
+        if (row.status === 'ACTIVE') {
+          activated.push(row);
+          continue;
+        }
+        const updated = await tx.performanceProfileKpiWeight.update({
+          where: { id: row.id },
+          data: { status: 'ACTIVE', updatedById: userId ?? null, reason: reason ?? row.reason },
+        });
+        activated.push(updated);
+      }
+
+      // Post-activation invariant inside same transaction
+      const activeRows = await tx.performanceProfileKpiWeight.findMany({
+        where: {
+          companyId: ctx.companyId, performanceProfileId: profileId, deletedAt: null, status: 'ACTIVE',
+          effectiveFrom: { lte: effectiveFrom }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveFrom } }],
+        },
+        select: { id: true, weightPercent: true },
+      });
+      const activeTotal = activeRows.reduce((acc: Prisma.Decimal, r: any) => acc.plus(new Prisma.Decimal(r.weightPercent)), D0).toDecimalPlaces(4);
+      if (!decEq(activeTotal, D100)) {
+        throw this.bad('weightPercent', 'validation.invalidWeightTotal', `Active weight total must be exactly 100.0000 after activation. Current total: ${activeTotal.toString()}`);
+      }
+
+      return { activated, total: activeTotal.toFixed(4), effectiveFrom, effectiveTo, profileId, supersededIds: supersedeIds, boundaryClosedIds: boundaryClose.map((b) => b.id) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
+
+    for (const row of result.activated) {
+      await this.auditBusiness(ctx, userId, 'ACTIVATE', 'PerformanceProfileKpiWeight', row.id, { status: 'DRAFT' }, { status: 'ACTIVE', weightPercent: row.weightPercent.toString(), performanceProfileId: result.profileId, setActivation: true, total: result.total }, reason ?? undefined, { weightSetActivation: true, weightIds: uniqueIds });
+    }
+    for (const sid of result.supersededIds || []) {
+      await this.auditBusiness(ctx, userId, 'SUPERSEDE', 'PerformanceProfileKpiWeight', sid, { status: 'ACTIVE' }, { status: 'INACTIVE', supersededByWeightSet: true, performanceProfileId: result.profileId }, reason ?? undefined, { weightSetActivation: true, weightIds: uniqueIds });
+    }
+    for (const bid of result.boundaryClosedIds || []) {
+      await this.auditBusiness(ctx, userId, 'BOUNDARY_CLOSE', 'PerformanceProfileKpiWeight', bid, null, { effectiveTo: result.effectiveFrom.toISOString(), boundaryClosedByWeightSet: true, performanceProfileId: result.profileId }, reason ?? undefined, { weightSetActivation: true, weightIds: uniqueIds });
+    }
+    await this.auditBusiness(ctx, userId, 'ACTIVATE_SET', 'PerformanceProfile', result.profileId, null, { weightIds: uniqueIds, total: result.total, effectiveFrom: result.effectiveFrom, effectiveTo: result.effectiveTo, count: result.activated.length, supersededIds: result.supersededIds, boundaryClosedIds: result.boundaryClosedIds }, reason ?? undefined, { weightSetActivation: true });
+
+    return {
+      performanceProfileId: result.profileId,
+      effectiveFrom: result.effectiveFrom,
+      effectiveTo: result.effectiveTo,
+      totalWeightPercent: result.total,
+      activatedCount: result.activated.length,
+      weights: result.activated.map((r: any) => ({ id: r.id, status: r.status, weightPercent: r.weightPercent.toString() })),
+    };
   }
   // ----------------- Target Resolution -----------------
   private productionTargetCodeForKpi(kpiCode: string) {
@@ -598,6 +831,9 @@ export class PerformanceScoringService {
     const at = this.parseDate(dto.dateTo || dto.at, "dateTo", true)!;
     const from = this.parseDate(dto.dateFrom || dto.at, "dateFrom", true)!;
     if (from >= at) throw this.bad("dateFrom", "validation.invalidRange", "dateFrom must be before dateTo");
+    const evidenceLimit = Math.min(100000, Math.max(1, Number(dto.evidenceLimit ?? 20)));
+    const snapshotAt = dto.snapshotAt ? new Date(dto.snapshotAt) : new Date();
+    const collectAllEvidence = dto.collectAllEvidence === true || Number(dto.evidenceLimit ?? 0) >= 9999;
     const employeeId = String(dto.operationalPersonId || dto.employeeId || "").trim();
     if (!employeeId) throw this.bad("operationalPersonId", "validation.required", "operationalPersonId is required");
     const personCtx = await this.contextService.resolve(employeeId, ctx, at);
@@ -610,15 +846,24 @@ export class PerformanceScoringService {
     if (split) {
       return { previewOnly: true, noPersistedEvaluation: true, simulationLabel: "PREVIEW_ONLY_NOT_APPROVED", status: "CONFIGURATION_PERIOD_SPLIT_REQUIRED", reason: "CONFIGURATION_PERIOD_SPLIT_REQUIRED", employee: personCtx.employee, performanceProfile: { id: profile.id, code: profile.code, name: profile.name, nameAr: profile.nameAr, nameEn: profile.nameEn }, period: { from: from.toISOString(), to: at.toISOString() }, readiness, kpis: [], provisionalTotal: null, completenessPercent: 0, configuredWeightCovered: "0", missingRequiredKpis: [] };
     }
+    const sourceErrors: any[] = [];
     const kpis: any[] = []; let weightedSum = D0; let calculableWeight = D0; let hasRequiredIssue = false; const missingRequiredKpis: any[] = [];
     const totalWeight = weights.reduce((acc,w)=>acc.plus(new Prisma.Decimal(w.weightPercent)), D0);
     for (const w of weights) {
       const kpi = w.kpiDefinition; const weight = new Prisma.Decimal(w.weightPercent);
       const rule = await this.prisma.performanceKpiScoringRule.findFirst({ where: { companyId: ctx.companyId, kpiDefinitionId: kpi.id, deletedAt: null, status: "ACTIVE", effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }], AND: [{ OR: [{ performanceProfileId: profile.id }, { performanceProfileId: null }] }] }, orderBy: [{ performanceProfileId: "desc" }, { revision: "desc" }] });
       const targetRes = await this.resolveTargetForKpi(kpi, profile.id, ctx, at, personCtx);
-      let preview: any = null; try { preview = await this.previewService.preview({ operationalPersonId: employeeId, kpiCode: kpi.code, dateFrom: from.toISOString(), dateTo: at.toISOString(), evidenceLimit: 5 } as any, ctx); } catch (e: any) { preview = { status: "SOURCE_UNAVAILABLE", rawValue: null, evidenceCount: 0, explanation: e?.message || "Preview failed" }; }
+      let preview: any = null;
+      const previewSink = dto.evidenceSink ? {
+        push: (batch: any[]) => dto.evidenceSink.push(batch, { kpiCode: kpi.code, kpiId: kpi.id }),
+        abort: () => dto.evidenceSink.abort ? dto.evidenceSink.abort({ kpiCode: kpi.code, kpiId: kpi.id }) : undefined,
+      } : undefined;
+      try { preview = await this.previewService.preview({ operationalPersonId: employeeId, kpiCode: kpi.code, dateFrom: from.toISOString(), dateTo: at.toISOString(), evidenceLimit, collectAllEvidence: collectAllEvidence === true, evidenceSink: previewSink, snapshotAt } as any, ctx); } catch (e: any) { sourceErrors.push({ kpiId: kpi.id, code: kpi.code, message: String(e?.message || e).slice(0, 500) }); preview = { status: "SOURCE_UNAVAILABLE", rawValue: null, evidenceCount: 0, explanation: e?.message || "Preview failed", dataQuality: { issues: ["previewException"], notes: [] } }; }
+      const truncationIssues = new Set(["evidenceHardMaxExceeded", "evidenceTruncated", "EVIDENCE_HARD_MAX_EXCEEDED"]);
+      const hasEvidenceTruncation = (Array.isArray(preview?.dataQuality?.issues) ? preview.dataQuality.issues : []).some((i: any) => truncationIssues.has(String(i)));
       const rawStatus = String(preview?.status || "INSUFFICIENT_DATA"); let score: number | null = null; let scoreStatus = rawStatus; let scoreExplanation = ""; const target: any = targetRes.status === "RESOLVED" ? (targetRes as any).target : null;
-      if (w.isInformational) { score = null; scoreStatus = rawStatus === "CALCULABLE" ? "INFORMATIONAL" : rawStatus; scoreExplanation = "Informational KPI: weight 0, no score contribution."; }
+      if (hasEvidenceTruncation) { score = null; scoreStatus = "INSUFFICIENT_DATA"; scoreExplanation = "Evidence collection incomplete/truncated; result cannot be marked CALCULATED."; hasRequiredIssue = true; missingRequiredKpis.push({ kpiDefinitionId: kpi.id, code: kpi.code, reason: "EVIDENCE_INCOMPLETE_OR_TRUNCATED" }); }
+      else if (w.isInformational) { score = null; scoreStatus = rawStatus === "CALCULABLE" ? "INFORMATIONAL" : rawStatus; scoreExplanation = "Informational KPI: weight 0, no score contribution."; }
       else if (rawStatus === "NOT_APPLICABLE") { score = null; scoreStatus = "NOT_APPLICABLE"; scoreExplanation = "KPI not applicable; no penalty applied."; if (w.isRequired) { hasRequiredIssue = true; missingRequiredKpis.push({ kpiDefinitionId: kpi.id, code: kpi.code, reason: "NOT_APPLICABLE" }); } }
       else if (rawStatus !== "CALCULABLE") { score = null; scoreStatus = rawStatus === "CONFIGURATION_MISSING" ? "CONFIGURATION_MISSING" : "INSUFFICIENT_DATA"; scoreExplanation = preview?.explanation || "Raw metric unavailable."; if (w.isRequired) { hasRequiredIssue = true; missingRequiredKpis.push({ kpiDefinitionId: kpi.id, code: kpi.code, reason: scoreStatus }); } }
       else if (!target) { score = null; scoreStatus = "CONFIGURATION_MISSING"; scoreExplanation = (targetRes as any).explanation || "No target resolved."; if (w.isRequired) { hasRequiredIssue = true; missingRequiredKpis.push({ kpiDefinitionId: kpi.id, code: kpi.code, reason: "MISSING_TARGET" }); } }
@@ -626,11 +871,11 @@ export class PerformanceScoringService {
       else { const resolvedTargetValue = new Prisma.Decimal(target.targetValue as any); const ruleInput = { scoringMode: rule.scoringMode as any, direction: (rule.direction || kpi.direction) as any, minScore: rule.minScore, maxScore: rule.maxScore, targetScore: rule.targetScore, floorValue: rule.floorValue ?? target.minimumAcceptableValue ?? null, targetValue: rule.targetValue ?? resolvedTargetValue, ceilingValue: rule.ceilingValue ?? target.maximumExceptionalValue ?? null, bandsJson: rule.bandsJson, clampMin: rule.clampMin ?? D0, clampMax: rule.clampMax ?? D100 }; const computed = computeKpiScore(preview.rawValue, ruleInput); if (computed.status !== "CALCULABLE") { score = null; scoreStatus = "CONFIGURATION_MISSING"; scoreExplanation = computed.explanation; if (w.isRequired) { hasRequiredIssue = true; missingRequiredKpis.push({ kpiDefinitionId: kpi.id, code: kpi.code, reason: "CONFIGURATION_MISSING" }); } } else { score = scoreToNumber(computed.score); scoreStatus = "CALCULABLE"; scoreExplanation = computed.explanation; } }
       const contribution = score == null ? null : Number(new Prisma.Decimal(score).mul(weight).div(100).toDecimalPlaces(6).toString());
       if (contribution != null) { weightedSum = weightedSum.plus(D(contribution)); calculableWeight = calculableWeight.plus(weight); }
-      kpis.push({ kpi: { id: kpi.id, code: kpi.code, name: kpi.name, nameAr: kpi.nameAr, nameEn: kpi.nameEn, domain: kpi.domain, measurementUnit: kpi.measurementUnit, direction: kpi.direction }, rawValue: preview?.rawValue ?? null, rawStatus, target: target ? { ...target, targetValue: target.targetValue?.toString?.() ?? target.targetValue } : null, targetEvidence: this.targetResolutionEvidence(target), scoringRule: rule ? { id: rule.id, scoringMode: rule.scoringMode, direction: rule.direction, revision: rule.revision, effectiveFrom: rule.effectiveFrom, effectiveTo: rule.effectiveTo } : null, weightPercent: weight.toString(), isRequired: w.isRequired, isInformational: w.isInformational, score, scoreStatus, weightedContribution: contribution, evidenceCount: preview?.evidenceCount ?? 0, explanation: scoreExplanation, rawExplanation: preview?.explanation ?? null, versions: { kpiCalculationVersion: kpi.calculationVersion ?? 1, scoringRuleVersion: rule?.revision ?? null, targetRevision: target?.revision ?? null, weightRevision: w.revision ?? null, profileRevision: (profile as any).updatedAt?.toISOString?.() ?? null } });
+      kpis.push({ kpi: { id: kpi.id, code: kpi.code, name: kpi.name, nameAr: kpi.nameAr, nameEn: kpi.nameEn, domain: kpi.domain, measurementUnit: kpi.measurementUnit, direction: kpi.direction }, rawValue: preview?.rawValue ?? null, rawStatus, target: target ? { ...target, targetValue: target.targetValue?.toString?.() ?? target.targetValue } : null, targetEvidence: this.targetResolutionEvidence(target), scoringRule: rule ? { id: rule.id, scoringMode: rule.scoringMode, direction: rule.direction, revision: rule.revision, effectiveFrom: rule.effectiveFrom, effectiveTo: rule.effectiveTo } : null, weightPercent: weight.toString(), isRequired: w.isRequired, isInformational: w.isInformational, score, scoreStatus, weightedContribution: contribution, numerator: preview?.numerator ?? null, denominator: preview?.denominator ?? null, evidence: Array.isArray(preview?.evidence) ? preview.evidence : [], excluded: preview?.excluded ?? { count: 0, reasons: {} }, dataQuality: preview?.dataQuality ?? { issues: [], notes: [] }, rawCalculationVersion: preview?.calculationVersion ?? kpi.calculationVersion ?? 1, evidenceCount: preview?.evidenceCount ?? 0, evidenceFingerprint: preview?.evidenceFingerprint ?? null, evidenceComplete: preview?.evidenceComplete ?? true, evidenceTruncated: preview?.evidenceTruncated ?? false, snapshotAt: preview?.snapshotAt ?? snapshotAt.toISOString(), explanation: scoreExplanation, rawExplanation: preview?.explanation ?? null, versions: { kpiCalculationVersion: kpi.calculationVersion ?? 1, scoringRuleVersion: rule?.revision ?? null, targetRevision: target?.revision ?? null, weightRevision: w.revision ?? null, profileRevision: (profile as any).updatedAt?.toISOString?.() ?? null } });
     }
     const completenessPercent = totalWeight.equals(0) ? 0 : Number(calculableWeight.div(totalWeight).mul(100).toDecimalPlaces(2).toString());
     const provisionalTotal = hasRequiredIssue ? null : Number(weightedSum.toDecimalPlaces(4).toString());
     const status = hasRequiredIssue ? "INCOMPLETE" : (weights.length === 0 ? "CONFIGURATION_MISSING" : "PREVIEW");
-    return { previewOnly: true, noPersistedEvaluation: true, simulationLabel: "PREVIEW_ONLY_NOT_APPROVED", employee: personCtx.employee, performanceProfile: { id: profile.id, code: profile.code, name: profile.name, nameAr: profile.nameAr, nameEn: profile.nameEn }, period: { from: from.toISOString(), to: at.toISOString() }, readiness, kpis, completenessPercent, configuredWeightCovered: calculableWeight.toDecimalPlaces(4).toString(), missingRequiredKpis, provisionalTotal, status };
+    return { previewOnly: true, noPersistedEvaluation: true, simulationLabel: "PREVIEW_ONLY_NOT_APPROVED", employee: personCtx.employee, performanceProfile: { id: profile.id, code: profile.code, name: profile.name, nameAr: profile.nameAr, nameEn: profile.nameEn }, period: { from: from.toISOString(), to: at.toISOString() }, readiness, sourceErrors, kpis, completenessPercent, configuredWeightCovered: calculableWeight.toDecimalPlaces(4).toString(), missingRequiredKpis, provisionalTotal, status };
   }
 }

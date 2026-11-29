@@ -1,5 +1,5 @@
 # Cross-Prompt Inspection Pitfalls Register
-Status: ACTIVE — permanent, applies to every prompt/session  
+Status: ACTIVE — permanent, applies to every prompt/session
 Last updated: 2026-11-21
 Provenance: Phase 2 unified receipt voucher discovery, implementation, validation, deployment, and browser proof.
 
@@ -269,3 +269,49 @@ Applied: P01, P05, P09, P10, P11, P12, P16, P20, P26, P52, P53, P54, P55, P56 du
 | P58 | Production had zero performance profiles, so a positive `/performance/profiles/:id/readiness` proof was impossible without creating forbidden fixtures. | Before readiness proof, query production profile count. If zero, document the deterministic invalid-reference boundary, prove configuration coverage and simulation `CONFIGURATION_MISSING`, and never manufacture a profile or score. Classify an existing-entity ID used for the negative probe separately from a valid-profile proof. | ACTIVE CHECK |
 
 Applied during the final production closeout: P01, P05, P09, P10, P11, P12, P16, P17, P20, P26, P52-P58, PERSONNEL-P1-05. New entries P57 and P58 came from the compiled-seed packaging defect and the zero-profile readiness boundary.
+
+## Performance Phase 4 daily engine preventive checks - 2026-11-25
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| PERF-P4-01 | A recovered source-adapter retry compared equal to a prior ERROR result because the deterministic source fingerprint included only KPI values/evidence/config, not error state. This could incorrectly return UNCHANGED instead of creating a new revision after the source recovered. | Include result/error state in the deterministic fingerprint (`status`, `errorDetail`, `sourceErrors`) and never use ad-hoc suffixes like `:ERROR_RETRY`. Add tests proving: identical ERROR rerun is unchanged/idempotent, recovered success after identical prior error fingerprint state creates a new revision, and error-detail changes change the fingerprint. | ACTIVE CHECK |
+| PERF-P4-02 | Phase 4 worktree had no local `node_modules`; copying deps into a dotted temp path required explicit Jest `--runTestsByPath` and isolated Prisma client generation. | Provision isolated dependencies in the Phase 4 worktree, run `prisma generate` there, and use explicit `--runTestsByPath` for focused Jest runs in dotted temp worktrees. Do not recreate junctions to an unrelated dirty workspace. | ACTIVE CHECK |
+| PERF-P4-03 | Daily detail UI needs to show "source changed" without mutating data or recalculating. | Add a read-only source-status endpoint that runs the canonical simulation/fingerprint probe, compares against stored fingerprint, and never writes. Gate it with read permission and cover it with tenant-isolation tests. | ACTIVE CHECK |
+
+
+| P59 | A Phase 4 weight-set UI helper and i18n key used the literal `Draft` (`selectAllDraft`), which the Phase 3 static no-hardcoded-enum guard rejects in raw page source even though the rendered label came from locale files. | Do not put English enum/status words in frontend identifiers or i18n key names; scan raw page source for forbidden enum literals after every Phase 4 UI edit, and keep EN/AR keys synchronized when renaming. | ACTIVE CHECK |
+
+Applied during Phase 4 implementation: P01, P02, P05, P09, P10, P12, P16, P20, P26, P52-P58, PERSONNEL-P1-05, PERSONNEL-P34-01/04/06, PERF-P4-01..03. Phase 4 remains additive, no production writes, no scheduler activation, no mock operational data, no Phase 5 scope.
+| 2026-11-29 | Performance Phase 4 final validation | P05/P12/P16/P31/P42/P46, PERF-P4-01..03 and P50/P51 applied where relevant; normalized all changed files to LF, verified `git diff --check`, reran focused API/perf tests and full web logic regression. | P59 added for the static enum-literal guard triggered by `selectAllDraft`; key/identifier renamed to `selectAllEligible` in EN/AR. |
+
+## Performance Phase 4 final tenant-isolation defect — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P57 | `GET /performance/daily/:id` returned HTTP 200 with an empty body for Company B reading Company A's result; the scoped query returned null but the controller treated null as success. | Add an explicit scoped `NotFoundException` with `performance.dailyResultNotFound` whenever a tenant-owned direct read finds no row. Assert both allowed-read scoping and foreign-id rejection in service tests, then prove HTTP 404 with the isolated tenant principal. | ACTIVE CHECK — fixed in Phase 4 final tree; runtime rerun PASS |
+
+Applied: P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P57; no Production writes, migrations, deployment, or scheduler activation.
+
+## Browser-discovered KPI raw-status i18n defect — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P58 | EN/AR daily detail KPI table showed the fallback text `The requested text could not be displayed.` for `rawStatus=CALCULABLE` because `StatusPill` mapped KPI statuses to `status_*` keys instead of the existing mirrored `rawStatus_*` keys. | Add a distinct `rawStatus` pill mode, use it for KPI rows, assert source wiring and mirrored EN/AR keys in the frontend contract test, and verify the rendered label in both browser locales. | ACTIVE CHECK — fixed; EN/LTR and AR/RTL browser revalidation PASS |
+
+Applied: P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P57, P58; no Production writes, migrations, deployment, or scheduler activation.
+
+## Performance Phase 4 final validation environment and static-gate checks — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P60 | `prisma generate` failed in the Phase 4 worktree because its ignored `@prisma/client/runtime` directory lacked same-version generated runtime JS/MJS files, producing `ENOENT ... query_compiler_fast_bg.sqlserver.js`. | Before treating a generated-client error as a schema defect, compare the worktree runtime directory with the primary checkout at the same Prisma package version. Restore only the missing ignored runtime files from that identical version, set a non-secret placeholder `DATABASE_URL` for offline validate/generate, and rerun validate/generate/typecheck/build/full regression. Never change tracked source or environment files as a workaround. | ACTIVE CHECK — repaired and all downstream gates PASS |
+
+Applied during final closeout: P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P57, P58, P59, P60 and PERF-P4-01..03. The route-contract checker still reports the known pre-existing inventory-panel baseline (3 malformed / 3 unresolved); the checker and implicated files are unmodified versus HEAD. No Production writes, migrations, deployment, scheduler activation, merge, or shared-branch push occurred.
+
+## Performance Phase 4 staged-diff EOF check — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P61 | The staged Phase 4 tree failed `git diff --cached --check` with `new blank line at EOF` in `daily-performance-batch.service.ts` even though the unstaged `git diff --check` passed. | Run both unstaged and staged whitespace checks before commit; trim trailing blank lines to exactly one LF on the exact file, restage that explicit file, rerun staged check, and rerun the full API regression after the byte-level fix. | ACTIVE CHECK — fixed; staged check PASS and full API regression PASS after fix |
+
+Applied: P61 in addition to P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P57, P58, P59, P60 and PERF-P4-01..03. Exact final staged tree: 46 files, all LF-only, `git diff --cached --check` PASS, 291 API suites / 5531 tests and 142 web suites / 2621 tests PASS after final byte-level fixes.

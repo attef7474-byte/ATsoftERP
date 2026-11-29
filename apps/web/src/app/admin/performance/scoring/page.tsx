@@ -867,6 +867,170 @@ function SimulationPanel({ employees, canRead }: { employees: any[]; canRead: bo
   );
 }
 
+function WeightSetPanel({ profiles, can, refreshToken }: { profiles: any[]; can: (p: string) => boolean; refreshToken: number }) {
+  const { t, locale } = useTranslation();
+  const { showToast } = useToast();
+  const [profileId, setProfileId] = useState('');
+  const [rows, setRows] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<Record<string, boolean>>({});
+  const [reason, setReason] = useState('');
+  const [activating, setActivating] = useState(false);
+  const [result, setResult] = useState<any>(null);
+
+  const load = useCallback(async (pid: string) => {
+    if (!pid) { setRows([]); setSelected({}); return; }
+    setLoading(true);
+    try {
+      const res = await api.get('/performance/weights', { params: { performanceProfileId: pid, limit: 200, page: 1 } }) as any;
+      const data = res.data || res.items || [];
+      setRows(data);
+      // preselect DRAFT rows by default (user can adjust); keep existing ACTIVE selection off to avoid accidental duplicates
+      const next: Record<string, boolean> = {};
+      for (const r of data) if (r.status === 'DRAFT') next[r.id] = true;
+      setSelected(next);
+    } catch (e: any) {
+      showToast(e?.response?.data?.message || e?.message || t('errors.loadFailed'), 'error');
+    } finally { setLoading(false); }
+  }, [showToast, t]);
+
+  useEffect(() => { void load(profileId); }, [profileId, load, refreshToken]);
+
+  const selectedRows = rows.filter((r) => selected[r.id]);
+  const total = selectedRows.reduce((sum, r) => sum + Number(r.weightPercent || 0), 0);
+  const totalFixed = total.toFixed(4);
+  const effectiveFromValues = Array.from(new Set(selectedRows.map((r) => dateOnly(r.effectiveFrom)).filter(Boolean)));
+  const effectiveToValues = Array.from(new Set(selectedRows.map((r) => (r.effectiveTo ? dateOnly(r.effectiveTo) : '')).filter((v) => v !== undefined)));
+  const hasMixedEffectiveFrom = effectiveFromValues.length > 1;
+  const hasMixedEffectiveTo = effectiveToValues.length > 1;
+
+  const toggle = (id: string) => setSelected((prev) => ({ ...prev, [id]: !prev[id] }));
+  const selectAllEligible = () => {
+    const next: Record<string, boolean> = { ...selected };
+    for (const r of rows) if (r.status === 'DRAFT') next[r.id] = true;
+    setSelected(next);
+  };
+  const clearSelection = () => setSelected({});
+
+  const activateSet = async () => {
+    const weightIds = selectedRows.map((r) => r.id);
+    if (!profileId) { showToast(t('validation.required'), 'error'); return; }
+    if (weightIds.length === 0) { showToast(t(S + 'weightSetSelectAtLeastOne'), 'error'); return; }
+    if (hasMixedEffectiveFrom || hasMixedEffectiveTo) { showToast(t(S + 'weightSetMixedEffectiveDates'), 'error'); return; }
+    setActivating(true);
+    try {
+      const res = await api.post('/performance/weights/activate-set', {
+        performanceProfileId: profileId,
+        weightIds,
+        reason: reason || undefined,
+      }) as any;
+      setResult(res);
+      showToast(t(S + 'weightSetActivated'), 'success');
+      await load(profileId);
+    } catch (e: any) {
+      const msg = e?.response?.data?.message || e?.response?.data?.errors?.[0]?.message || e?.message || t('errors.saveFailed');
+      showToast(msg, 'error');
+    } finally { setActivating(false); }
+  };
+
+  const canActivateSet = can('performance-weight:update');
+  const historical = rows.filter((r) => r.status === 'INACTIVE' || r.status === 'SUPERSEDED');
+
+  return (
+    <Card className="p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 className="text-lg font-semibold">{t(S + 'weightSetTitle')}</h2>
+          <p className="text-sm text-gray-500">{t(S + 'weightSetSubtitle')}</p>
+        </div>
+        <Button variant="secondary" size="sm" onClick={() => void load(profileId)} aria-label={t(S + 'refresh')}><RefreshCw className="h-4 w-4" /></Button>
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end mb-4">
+        <label className="block text-sm md:col-span-2">
+          {t(S + 'profile')}
+          <select className="mt-1 w-full border rounded px-3 py-2" value={profileId} onChange={(e) => { setProfileId(e.target.value); setResult(null); }} aria-label={t(S + 'profile')}>
+            <option value="">{t(S + 'selectProfile')}</option>
+            {profiles.map((p) => <option key={p.id} value={p.id}>{profileLabel(p, locale)} ({p.code})</option>)}
+          </select>
+        </label>
+        <Input label={t(S + 'reason')} value={reason} onChange={(e: any) => setReason(e.target.value)} />
+        <div className="flex gap-2">
+          <Button variant="secondary" size="sm" onClick={selectAllEligible} disabled={!profileId || loading}>{t(S + 'selectAllEligible')}</Button>
+          <Button variant="secondary" size="sm" onClick={clearSelection} disabled={!profileId || loading}>{t(S + 'clearSelection')}</Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2 text-sm mb-3">
+        <span className={`px-2 py-1 rounded ${Math.abs(total - 100) < 0.0001 ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>{t(S + 'selectedTotal')}: {totalFixed}%</span>
+        <span className="px-2 py-1 rounded bg-gray-100">{t(S + 'selectedCount')}: {selectedRows.length}</span>
+        <span className="px-2 py-1 rounded bg-gray-100">{t(S + 'effectiveFrom')}: {effectiveFromValues[0] || '-'}</span>
+        <span className="px-2 py-1 rounded bg-gray-100">{t(S + 'effectiveTo')}: {effectiveToValues[0] || t(S + 'openEnded')}</span>
+        {(hasMixedEffectiveFrom || hasMixedEffectiveTo) && <span className="px-2 py-1 rounded bg-red-100 text-red-800">{t(S + 'weightSetMixedEffectiveDates')}</span>}
+      </div>
+
+      {loading ? <LoadingState /> : (
+        <div className="overflow-x-auto border rounded mb-3">
+          <table className="w-full text-sm">
+            <thead><tr className="border-b bg-gray-50 text-left">
+              <th className="py-2 px-2">{t(S + 'selectRow')}</th>
+              <th className="py-2 px-2">{t(S + 'kpi')}</th>
+              <th className="py-2 px-2">{t(S + 'weightPercent')}</th>
+              <th className="py-2 px-2">{t(S + 'status')}</th>
+              <th className="py-2 px-2">{t(S + 'effectiveFrom')}</th>
+              <th className="py-2 px-2">{t(S + 'effectiveTo')}</th>
+              <th className="py-2 px-2">{t(S + 'revision')}</th>
+            </tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id} className="border-b">
+                  <td className="py-2 px-2"><input type="checkbox" checked={!!selected[r.id]} onChange={() => toggle(r.id)} aria-label={`${t(S + 'selectRow')} ${kpiLabel(r.kpiDefinition, locale)}`} /></td>
+                  <td className="py-2 px-2">{kpiLabel(r.kpiDefinition, locale)}</td>
+                  <td className="py-2 px-2">{asString(r.weightPercent)}</td>
+                  <td className="py-2 px-2">{t(S + 'status_' + r.status)}</td>
+                  <td className="py-2 px-2">{humanDate(r.effectiveFrom)}</td>
+                  <td className="py-2 px-2">{r.effectiveTo ? humanDate(r.effectiveTo) : t(S + 'openEnded')}</td>
+                  <td className="py-2 px-2">{asString(r.revision)}</td>
+                </tr>
+              ))}
+              {rows.length === 0 && <tr><td colSpan={7} className="py-6 text-center text-gray-500">{profileId ? t('common.noData') : t(S + 'selectProfile')}</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex flex-wrap gap-2 mb-4">
+        <Button onClick={activateSet} disabled={activating || !canActivateSet || !profileId || selectedRows.length === 0}>
+          <Power className="h-4 w-4 mr-1" />{activating ? t('common.saving') : t(S + 'activateWeightSet')}
+        </Button>
+        {!canActivateSet && <span className="text-xs text-amber-600 self-center">{t(S + 'permissionNotice')}</span>}
+      </div>
+
+      {result && (
+        <div className="mb-4 p-3 rounded border bg-green-50 text-sm">
+          <div className="font-medium mb-1">{t(S + 'weightSetActivated')}</div>
+          <div>{t(S + 'selectedTotal')}: {asString(result.totalWeightPercent)}% | {t(S + 'selectedCount')}: {asString(result.activatedCount)}</div>
+        </div>
+      )}
+
+      {!!historical.length && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-sm font-medium">{t(S + 'historicalWeights')} ({historical.length})</summary>
+          <div className="overflow-x-auto border rounded mt-2">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b bg-gray-50 text-left">
+                <th className="py-2 px-2">{t(S + 'kpi')}</th><th className="py-2 px-2">{t(S + 'weightPercent')}</th><th className="py-2 px-2">{t(S + 'status')}</th><th className="py-2 px-2">{t(S + 'effectiveFrom')}</th><th className="py-2 px-2">{t(S + 'effectiveTo')}</th><th className="py-2 px-2">{t(S + 'revision')}</th>
+              </tr></thead>
+              <tbody>{historical.map((r) => (
+                <tr key={r.id} className="border-b"><td className="py-2 px-2">{kpiLabel(r.kpiDefinition, locale)}</td><td className="py-2 px-2">{asString(r.weightPercent)}</td><td className="py-2 px-2">{t(S + 'status_' + r.status)}</td><td className="py-2 px-2">{humanDate(r.effectiveFrom)}</td><td className="py-2 px-2">{r.effectiveTo ? humanDate(r.effectiveTo) : t(S + 'openEnded')}</td><td className="py-2 px-2">{asString(r.revision)}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </Card>
+  );
+}
+
 export default function PerformanceScoringPage() {
   const { t } = useTranslation();
   const { permissions, isSuperAdmin } = useAuth();
@@ -929,7 +1093,12 @@ export default function PerformanceScoringPage() {
       </div>
 
       {tab === 'target' && <ConfigPanel resource="target" can={can} kpis={kpis} profiles={profiles} refreshToken={refreshToken} />}
-      {tab === 'weight' && <ConfigPanel resource="weight" can={can} kpis={kpis} profiles={profiles} refreshToken={refreshToken} />}
+      {tab === 'weight' && (
+        <div className="space-y-4">
+          <WeightSetPanel profiles={profiles} can={can} refreshToken={refreshToken} />
+          <ConfigPanel resource="weight" can={can} kpis={kpis} profiles={profiles} refreshToken={refreshToken} />
+        </div>
+      )}
       {tab === 'rule' && <ConfigPanel resource="rule" can={can} kpis={kpis} profiles={profiles} refreshToken={refreshToken} />}
       {tab === 'readiness' && <ReadinessPanel profiles={profiles} canRead={can('performance-weight:read')} />}
       {tab === 'coverage' && <CoveragePanel canRead={can('performance-config-coverage:read')} />}

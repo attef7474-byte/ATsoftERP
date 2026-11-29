@@ -76,6 +76,7 @@ export class PerformanceContextService {
   async resolve(operationalPersonId: string, ctx: ActiveOperationalContext, effectiveAtInput?: string | Date) {
     const effectiveAt = effectiveAtInput ? new Date(effectiveAtInput) : new Date();
     if (Number.isNaN(effectiveAt.getTime())) throw new NotFoundException({ messageKey: 'validation.invalidDate', message: 'Invalid effectiveAt' });
+    const historical = effectiveAtInput !== undefined && effectiveAtInput !== null;
 
     const person = await this.prisma.operationalPerson.findFirst({
       where: { id: operationalPersonId },
@@ -84,15 +85,16 @@ export class PerformanceContextService {
     if (!person) throw new NotFoundException({ messageKey: 'employees.notFound', message: 'Employee not found' });
 
     const window = this.effectiveWindow(effectiveAt);
+    const assignmentStatusFilter = historical ? {} : { status: 'ACTIVE' };
     const assignments = await this.prisma.operationalPersonAssignment.findMany({
-      where: { personnelId: operationalPersonId, companyId: ctx.companyId, branchId: ctx.branchId, deletedAt: null, status: 'ACTIVE', ...window },
+      where: { personnelId: operationalPersonId, companyId: ctx.companyId, branchId: ctx.branchId, deletedAt: null, ...assignmentStatusFilter, ...window },
       include: {
         department: { select: { id: true, code: true, name: true } },
         jobTitle: { select: { id: true, code: true, name: true, nameAr: true, nameEn: true } },
         branch: { select: { id: true, code: true, name: true } },
         company: { select: { id: true, code: true, name: true } },
         supervisorAssignments: {
-          where: { deletedAt: null, isActive: true, status: 'ACTIVE', ...window },
+          where: { deletedAt: null, isActive: true, ...(historical ? {} : { status: 'ACTIVE' }), ...window },
           include: {
             supervisorAssignment: {
               include: { person: { select: { id: true, code: true, name: true } } },
@@ -125,12 +127,12 @@ export class PerformanceContextService {
     }) : [];
 
     const productionAssignment = await this.prisma.productionShiftAssignment.findFirst({
-      where: { operationalPersonId, companyId: ctx.companyId, branchId: ctx.branchId, deletedAt: null, status: 'ACTIVE', effectiveFrom: { lte: effectiveAt }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveAt } }] },
+      where: { operationalPersonId, companyId: ctx.companyId, branchId: ctx.branchId, deletedAt: null, ...(historical ? {} : { status: 'ACTIVE' }), effectiveFrom: { lte: effectiveAt }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveAt } }] },
       include: { shift: { select: { id: true, code: true, name: true } } },
       orderBy: [{ isPrimary: 'desc' }, { effectiveFrom: 'desc' }],
     });
 
-    const profile = await this.resolveProfile(ctx.companyId, effectiveAt, currentAssignment.jobTitleId ?? null, maintenancePersonnel?.role ?? null, person.category ?? null, effectiveAtInput === undefined || effectiveAtInput === null);
+    const profile = await this.resolveProfile(ctx.companyId, effectiveAt, currentAssignment.jobTitleId ?? null, maintenancePersonnel?.role ?? null, person.category ?? null, !historical);
 
     return {
       employee: { id: person.id, code: person.code, name: person.name, category: person.category, isActive: person.isActive },

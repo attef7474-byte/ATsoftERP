@@ -15,6 +15,7 @@ import {
   UpdatePerformanceScoringRuleDto,
   UpdatePerformanceTargetDto,
   UpdatePerformanceWeightDto,
+  ActivatePerformanceWeightSetDto,
 } from './dto/performance-scoring.dto';
 
 @ApiTags('performance-scoring')
@@ -104,6 +105,17 @@ export class PerformanceScoringController {
     @CurrentUser('id') userId: string,
   ) {
     return this.service.updateWeight(id, dto, ctx, userId);
+  }
+
+  @Post('weights/activate-set')
+  @Permissions('performance-weight:update')
+  @ApiOperation({ summary: 'Activate a complete performance profile KPI weight set atomically' })
+  activateWeightSet(
+    @Body() dto: ActivatePerformanceWeightSetDto,
+    @CurrentActiveContext() ctx: ActiveOperationalContext,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.service.activateWeightSet(dto, ctx, userId);
   }
 
   @Post('weights/:id/activate')

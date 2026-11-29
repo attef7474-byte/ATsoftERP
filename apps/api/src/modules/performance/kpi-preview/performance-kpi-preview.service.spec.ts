@@ -67,6 +67,21 @@ describe('PerformanceKpiPreviewService', () => {
     expect(arg.where.machine).toEqual({ companyId: 'c1', OR: [{ branchId: 'b1' }, { branchId: null }] });
   });
 
+  it('uses a half-open evidence window for every maintenance source adapter', async () => {
+    const from = new Date('2026-01-01T00:00:00.000Z');
+    const to = new Date('2026-01-02T00:00:00.000Z');
+    for (const code of ['MAINT_RESPONSE_TIME_AVG', 'MAINT_REPAIR_TIME_AVG', 'MAINT_REPEAT_FAILURE_RATE']) {
+      mockProfileAndKpi({ code });
+      prisma.operationalPerson.findFirst.mockResolvedValue({ userId: 'u1' });
+      prisma.maintenancePersonnel.findFirst.mockResolvedValue({ id: 'mp1' });
+      prisma.machineResponsibilityAssignment.findMany.mockResolvedValue([{ id: 'a1', machineId: 'm1', startDate: new Date('2025-01-01'), endDate: null }]);
+      prisma.downtimeLog.findMany.mockResolvedValue([]);
+      await service.preview({ ...baseDto, kpiCode: code, dateFrom: from.toISOString(), dateTo: to.toISOString() } as any, ctx);
+    }
+    const wheres = prisma.downtimeLog.findMany.mock.calls.map((call: any[]) => call[0].where);
+    expect(wheres).toHaveLength(3);
+    for (const where of wheres) expect(where.startTime).toEqual({ gte: from, lt: to });
+  });
   it('returns ATTRIBUTION_AMBIGUOUS when employee has no linked user for execution attribution', async () => {
     mockProfileAndKpi();
     prisma.operationalPerson.findFirst.mockResolvedValue({ userId: null });
@@ -131,6 +146,50 @@ describe('PerformanceKpiPreviewService', () => {
     expect(res.status).toBe('CALCULABLE');
     expect(res.rawValue).toBe(10);
     expect(res.evidence[0].contribution).toMatchObject({ responseMinutes: 10, rawResponseMinutes: 20, technicianCount: 2 });
+  });
+
+  it('streams evidence to the sink in bounded batches while keeping a bounded display sample', async () => {
+    mockProfileAndKpi();
+    (service as any).EVIDENCE_BATCH_SIZE = 2;
+    prisma.operationalPerson.findFirst.mockResolvedValue({ userId: 'u1' });
+    prisma.downtimeLog.findMany.mockImplementation(async ({ cursor }: any) => {
+      const rows = [
+        { id: 'd1', startTime: new Date('2026-01-05T10:00:00Z'), detectedAt: new Date('2026-01-05T10:00:00Z'), responseStartedAt: new Date('2026-01-05T10:12:00Z'), machine: { code: 'M1' }, requestId: 'r1', executionId: 'ex1' },
+        { id: 'd2', startTime: new Date('2026-01-06T10:00:00Z'), detectedAt: new Date('2026-01-06T10:00:00Z'), responseStartedAt: new Date('2026-01-06T10:14:00Z'), machine: { code: 'M1' }, requestId: 'r2', executionId: 'ex2' },
+        { id: 'd3', startTime: new Date('2026-01-07T10:00:00Z'), detectedAt: new Date('2026-01-07T10:00:00Z'), responseStartedAt: new Date('2026-01-07T10:16:00Z'), machine: { code: 'M1' }, requestId: 'r3', executionId: 'ex3' },
+      ];
+      const index = cursor?.id ? rows.findIndex((r) => r.id === cursor.id) + 1 : 0;
+      return rows.slice(index, index + 2);
+    });
+    const batches: any[][] = [];
+    const res = await service.preview({ ...baseDto, evidenceLimit: 1, evidenceSink: { push: (batch: any[]) => { batches.push(batch); } } } as any, ctx);
+    expect(res.status).toBe('CALCULABLE');
+    expect(res.evidenceCount).toBe(3);
+    expect(res.evidence).toHaveLength(1);
+    expect(res.evidenceFingerprint?.count).toBe(3);
+    expect(batches.flat().map((e) => e.sourceId)).toEqual(['d1', 'd2', 'd3']);
+    expect(prisma.downtimeLog.findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('aborts streamed evidence and refuses truncation above the hard ceiling', async () => {
+    mockProfileAndKpi();
+    (service as any).EVIDENCE_BATCH_SIZE = 2;
+    (service as any).HARD_EVIDENCE_MAX = 3;
+    prisma.operationalPerson.findFirst.mockResolvedValue({ userId: 'u1' });
+    prisma.downtimeLog.findMany.mockImplementation(async ({ cursor }: any) => {
+      const rows = ['d1', 'd2', 'd3', 'd4'].map((id) => ({ id, startTime: new Date('2026-01-05T10:00:00Z'), detectedAt: new Date('2026-01-05T10:00:00Z'), responseStartedAt: new Date('2026-01-05T10:12:00Z'), machine: { code: 'M1' }, requestId: 'r', executionId: 'ex' }));
+      const index = cursor?.id ? rows.findIndex((r) => r.id === cursor.id) + 1 : 0;
+      return rows.slice(index, index + 2);
+    });
+    const abort = jest.fn();
+    const push = jest.fn();
+    const res = await service.preview({ ...baseDto, evidenceSink: { push, abort } } as any, ctx);
+    expect(res.status).toBe('SOURCE_UNAVAILABLE');
+    expect(res.dataQuality.issues).toContain('evidenceHardMaxExceeded');
+    expect(res.evidenceComplete).toBe(false);
+    expect(res.evidenceTruncated).toBe(true);
+    expect(res.evidenceFingerprint?.count).toBe(4);
+    expect(abort).toHaveBeenCalledTimes(1);
   });
 
   it('rejects preview window over 366 days', async () => {

@@ -20,6 +20,8 @@ describe('PerformanceScoringService', () => {
       performanceProfileKpiWeight: { findFirst: jest.fn(), findMany: emptyMany(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
       performanceKpiScoringRule: { findFirst: jest.fn(), findMany: emptyMany(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
       productionPerformanceTarget: { findMany: emptyMany() },
+      $queryRaw: jest.fn().mockResolvedValue([{ result: 0 }]),
+      $transaction: jest.fn().mockImplementation(async (cb: any) => cb(prisma)),
     };
     audit = { logBusiness: jest.fn().mockResolvedValue(undefined) };
     contextService = { resolve: jest.fn() };
@@ -39,17 +41,18 @@ describe('PerformanceScoringService', () => {
     // activate with invalid total rolls back to DRAFT
     const existing = { id:'w1', companyId:'c1', performanceProfileId:'p1', kpiDefinitionId:'k1', status:'DRAFT', weightPercent:D('30'), effectiveFrom:d('2026-01-01'), effectiveTo:null };
     prisma.performanceProfileKpiWeight.findFirst
-      .mockResolvedValueOnce(existing) // activateWeight load
+      .mockResolvedValueOnce(existing) // outer load
+      .mockResolvedValueOnce(existing) // in-transaction current load
       .mockResolvedValueOnce(null);    // assertNoOverlap
-    prisma.performanceProfileKpiWeight.update
-      .mockResolvedValueOnce({ ...existing, status:'ACTIVE' }) // activate
-      .mockResolvedValueOnce({ ...existing, status:'DRAFT' }); // rollback
+    prisma.performanceProfileKpiWeight.update.mockResolvedValue({ ...existing, status:'ACTIVE' });
     prisma.performanceProfileKpiWeight.findMany.mockResolvedValue([{ weightPercent:D('30') }, { weightPercent:D('69.5') }]); // total 99.5
     await expect(svc.activateWeight('w1', ctx, 'u1')).rejects.toMatchObject({
       response: { messageKey: 'common.validationFailed', errors: [{ code: 'validation.invalidWeightTotal' }] },
     });
-    expect(prisma.performanceProfileKpiWeight.update).toHaveBeenNthCalledWith(1, { where: { id: 'w1' }, data: { status: 'ACTIVE', updatedById: 'u1' } });
-    expect(prisma.performanceProfileKpiWeight.update).toHaveBeenNthCalledWith(2, { where: { id: 'w1' }, data: { status: 'DRAFT', updatedById: 'u1' } });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    // Atomic rollback is enforced by the transaction on throw; no compensating DRAFT write exists.
+    expect(prisma.performanceProfileKpiWeight.update).toHaveBeenCalledTimes(1);
+    expect(prisma.performanceProfileKpiWeight.update).toHaveBeenCalledWith({ where: { id: 'w1' }, data: { status: 'ACTIVE', updatedById: 'u1' } });
   });
 
   it('PROFILE_READINESS returns NOT_READY with explicit reasons when missing weight/target/rule/invalid total/overlap', async () => {
