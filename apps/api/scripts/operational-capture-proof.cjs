@@ -11,14 +11,14 @@ const { PrismaMssql } = require('@prisma/adapter-mssql');
 const { seedOperationalCapture } = require('../dist/prisma/seed/operational-capture-seed');
 
 const database = process.env.OPCAP_PROOF_DATABASE;
-assert.match(database ?? '', /^ATsoftERP_OPCAP_(EMPTY|PROOF)_\d{14}$/);
+assert.match(database ?? '', /^ATsoftERP_OPCAP_(EMPTY|PROOF|INTEGRATION)_\d{14}$/);
 const connectionString = process.env.OPCAP_PROOF_DATABASE_URL;
 assert.ok(connectionString?.includes(';database=' + database + ';'), 'Provide an isolated proof-only database configuration');
 const port = Number(process.env.OPCAP_PROOF_API_PORT ?? '47155');
 assert.ok(port >= 47000 && port <= 47999);
 const origin = 'http://127.0.0.1:' + port;
 const repo = resolve(__dirname, '../../..');
-const output = join(repo, '.tmp/opcap-proof');
+const output = join(repo, '.tmp/opcap-proof', process.env.OPCAP_PROOF_LOCALE === 'ar' ? 'ar' : 'en');
 mkdirSync(output, { recursive: true });
 const prisma = new PrismaClient({ adapter: new PrismaMssql(connectionString) });
 const password = randomBytes(24).toString('base64url') + 'A$9';
@@ -65,13 +65,17 @@ async function start() {
   child.once('close', () => stream.end());
   for (let attempt = 0; attempt < 90; attempt++) {
     if (child.exitCode !== null) throw Error('Proof API exited ' + child.exitCode);
-    if ((await fetch(origin + '/api/v1/health', { signal: AbortSignal.timeout(2000) }).catch(() => null))?.ok) return;
+    if ((await fetch(origin + '/api/v1/health', { signal: AbortSignal.timeout(2000) }).catch(() => null))?.ok) {
+      console.log('PROOF_API_HEALTH=PASS; PID=' + child.pid + '; ENTRY=apps/api/dist/src/main.js; CWD=apps/api');
+      return;
+    }
     await delay(600);
   }
   throw Error('Proof API did not answer health check');
 }
 async function main() {
   assert.equal((await prisma.$queryRaw(Prisma.sql(['SELECT DB_NAME() AS [name]'])))[0].name, database);
+  console.log('PROOF_DB=' + database + '; API_LOOPBACK_PORT=' + port);
   const preFixture = await effects();
   gate = 'fixture authorities';
   const company = await prisma.company.create({ data: { code: key('COMPANY'), name: 'Capture proof company' } });
@@ -85,9 +89,13 @@ async function main() {
   const role = await prisma.role.upsert({ where: { code: 'SUPER_ADMIN' }, update: {}, create: { code: 'SUPER_ADMIN', name: 'Super Admin' } });
   const restricted = await prisma.role.create({ data: { code: key('READER'), name: 'Capture proof reader' } });
   const supervisorRole = await prisma.role.create({ data: { code: key('SUPERVISOR'), name: 'Capture proof supervisor' } });
-  const [operator, reviewer, reader] = await Promise.all([
-    actor(role, branch, 'Recorder'), actor(supervisorRole, branch, 'Reviewer', department.id), actor(restricted, branch, 'Reader'),
-  ]);
+  const recorderRole = await prisma.role.create({ data: { code: key('RECORDER'), name: 'Capture proof recorder' } });
+  gate = 'fixture actor provisioning';
+  const operator = await actor(role, branch, 'Recorder');
+  const reviewer = await actor(supervisorRole, branch, 'Reviewer', department.id);
+  const reader = await actor(restricted, branch, 'Reader');
+  const recorder = await actor(recorderRole, branch, 'Scoped');
+  const outsider = await actor(restricted, outside, 'Outsider');
   const supervisor = await prisma.operationalPerson.create({
     data: { code: key('SUPERVISOR'), name: 'Capture supervisor', userId: reviewer.id },
   });
@@ -95,10 +103,13 @@ async function main() {
     data: { ...own, departmentId: department.id, personnelId: supervisor.id, leadershipLevel: 'DEPARTMENT_HEAD',
       effectiveFrom: new Date(Date.now() - 86400000 * 3) },
   });
+  gate = 'fixture starter configuration';
   assert.equal((await seedOperationalCapture(prisma, { branchId: branch.id, actorId: operator.id })).starters, 5);
   assert.equal((await seedOperationalCapture(prisma, { branchId: branch.id, actorId: operator.id })).starters, 0);
   const readPermission = await prisma.permission.findUniqueOrThrow({ where: { key: 'operational-record:read' } });
   await prisma.rolePermission.create({ data: { roleId: restricted.id, permissionId: readPermission.id } });
+  const createPermission = await prisma.permission.findUniqueOrThrow({ where: { key: 'operational-record:create' } });
+  await prisma.rolePermission.createMany({ data: [readPermission, createPermission].map(permission => ({ roleId: recorderRole.id, permissionId: permission.id })) });
   // The shared admin shell loads these read-only resources for every authenticated workspace.
   const shellPermissions = await prisma.permission.findMany({
     where: { key: { in: ['settings.appearance.view', 'notifications:read'] } },
@@ -113,6 +124,7 @@ async function main() {
   ] } } });
   assert.equal(supervisorPermissions.length, 5);
   await prisma.rolePermission.createMany({ data: supervisorPermissions.map(permission => ({ roleId: supervisorRole.id, permissionId: permission.id })) });
+  gate = 'fixture canonical references';
   const packaging = await prisma.operationType.findUniqueOrThrow({ where: { code: 'PACKAGING' } });
   const machine = await prisma.machine.create({ data: { code: key('MACHINE'), name: 'Proof packer', ...own,
     departmentId: department.id, operationTypeId: packaging.id } });
@@ -141,6 +153,8 @@ async function main() {
   const write = header((await login(operator)).accessToken, branch);
   const review = { ...header((await login(reviewer)).accessToken, branch), 'x-active-department-id': department.id };
   const read = header((await login(reader)).accessToken, branch);
+  const limited = header((await login(recorder)).accessToken, branch);
+  const outsideRead = header((await login(outsider)).accessToken, outside);
   const tenantB = header(write.Authorization.slice(7), outside);
   const branchB = header(write.Authorization.slice(7), sibling);
 
@@ -171,6 +185,8 @@ async function main() {
   assert.equal(resolved.version.id, version.id);
   assert.equal(resolved.context.productionDate.slice(0, 10), date);
   await api('resolve', write, 'POST', { ...context, machineId: otherMachine.id }, 400);
+  assert.equal((await api('resolve', limited, 'POST', context)).version.id, version.id);
+  await api('resolve', limited, 'POST', { ...context, operatorId: supervisor.id }, 403);
 
   gate = 'concurrent record creation and typed child rows';
   const values = [
@@ -184,11 +200,15 @@ async function main() {
     readings: [{ code: 'TOTAL', opening: '95', closing: '2', exception: 'ROLLOVER', exceptionReason: 'Observed rollover' }] };
   const body = { context, versionId: version.id, requestId: randomUUID(), ...draft };
   await api('records', write, 'POST', { ...body, status: 'APPROVED' }, 400);
+  await api('records', write, 'POST', { ...body, recordedById: reviewer.id }, 400);
+  await api('records', write, 'POST', { ...body, context: { ...context, companyId: outside.companyId } }, 400);
+  await api('records', write, 'POST', { ...body, materials: [{ ...draft.materials[0], approvedById: reviewer.id }] }, 400);
   await api('records', write, 'POST', { ...body, requestId: randomUUID(), values: [{ code: 'SEL', value: 'DISABLED' }] }, 400);
   await api('records', write, 'POST', { ...body, requestId: randomUUID(), materials: [{ ...draft.materials[0], quantity: '-1' }] }, 400);
   assert.equal(await count(), 0);
   const [record, duplicated] = await Promise.all([api('records', write, 'POST', body), api('records', write, 'POST', body)]);
   assert.equal(record.record.id, duplicated.record.id);
+  await api('records', write, 'POST', { ...body, notes: 'different request' }, 409);
   assert.equal(await count(), 1);
   assert.equal(record.values.find(value => value.code === 'FLAG').value, false);
   assert.equal(record.values.find(value => value.code === 'DEC').abnormal, true);
@@ -202,6 +222,17 @@ async function main() {
   const path = 'records/' + record.record.id;
   await api('records', read, 'POST', body, 403);
   await api(path, tenantB, 'GET', undefined, 404);
+  assert.equal((await api(path, read)).record.id, record.record.id);
+  await api(path, outsideRead, 'GET', undefined, 404);
+  await api(path, outsideRead, 'PATCH', { lockVersion: 0, values: [] }, 403);
+  await api(path, header(outsideRead.Authorization.slice(7), branch), 'GET', undefined, 403);
+  await api('templates', read, 'GET', undefined, 403);
+  await api('reports?kind=summary', read, 'GET', undefined, 403);
+  await api('excel/export', read, 'GET', undefined, 403);
+  await api(path + '/excel', read, 'GET', undefined, 403);
+  await api(path + '/history', read, 'GET', undefined, 403);
+  await api(path + '/revisions/1', read, 'GET', undefined, 403);
+  await api(path + '/revisions/1', write, 'PATCH', { values: [] }, 404);
   await api(path, branchB, 'GET', undefined, 404);
   await api(path, branchB, 'PATCH', { lockVersion: 0, values: [] }, 404);
   await api('templates/' + version.id, tenantB, 'GET', undefined, 404);
@@ -221,14 +252,24 @@ async function main() {
   const reviewed = await action('review', review, resubmitted.lockVersion, 'Observation confirmed');
   const approved = await action('approve', review, reviewed.lockVersion, 'Verified');
   assert.equal((await api(path + '/print', write)).reviewerName, 'Reviewer');
+  await action('lock', read, approved.lockVersion, undefined, 403);
+  await action('correct', read, approved.lockVersion, 'Restricted', 403);
   const locked = await action('lock', review, approved.lockVersion);
+  await api(path, write, 'PATCH', { ...draft, lockVersion: locked.lockVersion }, 409);
   const query = '&from=' + date + '&to=' + date;
   const summary = await api('reports?kind=summary' + query, write);
   assert.equal(summary.data.total, 1);
   assert.deepEqual(summary.data.coverage, { required: 3, present: 3, records: 1 });
   assert.equal((await api('reports?kind=materials' + query, write)).data[0].quantity, '2.5');
   assert.ok((await api(path + '/history', write)).audit.some(row => row.action === 'APPROVE'));
-  const corrected = await action('correct', write, locked.lockVersion, 'Correct reading');
+  const correctionAttempts = await Promise.allSettled([
+    action('correct', write, locked.lockVersion, 'Correct reading'),
+    action('correct', write, locked.lockVersion, 'Concurrent correction'),
+  ]);
+  const corrections = correctionAttempts.filter(result => result.status === 'fulfilled');
+  assert.equal(corrections.length, 1);
+  assert.ok(correctionAttempts.some(result => result.status === 'rejected' && / 409 /.test(result.reason.message)));
+  const corrected = corrections[0].value;
   assert.equal(corrected.revision, 2);
   assert.equal((await api(path + '/revisions/1', write)).status, 'LOCKED');
   assert.equal(await prisma.operationalCaptureRevision.count({ where: { recordId: record.record.id, isCurrent: true } }), 1);
@@ -267,6 +308,8 @@ async function main() {
     form.append('versionId', version.id);
     return form;
   };
+  await api('excel/preview', read, 'POST', multipart(), 403);
+  await api('excel/confirm', read, 'POST', { token: randomUUID() }, 403);
   const copyBody = { context, versionId: version.id, requestId: randomUUID() };
   await api(path + '/copy', write, 'POST', copyBody, 409);
   const copied = await api(path + '/copy', write, 'POST', { ...copyBody, acknowledgeOmissions: true });
@@ -300,6 +343,26 @@ async function main() {
   await prisma.branch.update({ where: { id: sibling.id, companyId: company.id }, data: { deletedAt: new Date() } });
   await api('records', branchB, 'POST', body, 403);
   assert.deepEqual(await effects(), before);
+  const [integrity] = await prisma.$queryRaw(Prisma.sql(["SELECT (SELECT COUNT(*) FROM (SELECT recordId FROM dbo.operational_capture_revisions WHERE isCurrent=1 GROUP BY recordId HAVING COUNT(*)>1) duplicates) AS duplicateCurrent, (SELECT COUNT(*) FROM dbo.operational_capture_records r LEFT JOIN dbo.operational_capture_revisions v ON v.recordId=r.id WHERE v.id IS NULL) AS orphanRecords"]));
+  assert.equal(integrity.duplicateCurrent, 0);
+  assert.equal(integrity.orphanRecords, 0);
+  gate = 'existing Performance read-only compatibility';
+  const performanceRoutes = ['profiles', 'profile-mappings', 'kpis', 'kpis/coverage', 'kpi-eligibility', 'coverage', 'targets', 'weights', 'scoring-rules', 'configuration-coverage'];
+  for (const route of performanceRoutes) {
+    await json('performance/' + route, write);
+    await json('performance/' + route, read, 'GET', undefined, 403);
+  }
+  const performancePeriod = { operationalPersonId: supervisor.id, dateFrom: date, dateTo: new Date(+when + 86400000).toISOString().slice(0, 10) };
+  const simulated = await json('performance/simulate', write, 'POST', performancePeriod);
+  assert.equal(simulated.status, 'CONFIGURATION_MISSING');
+  assert.equal(simulated.previewOnly, true);
+  assert.equal(simulated.noPersistedEvaluation, true);
+  await json('performance/simulate', read, 'POST', performancePeriod, 403);
+  const previewBody = { ...performancePeriod, kpiCode: 'PROD_OUTPUT_TOTAL' };
+  await json('performance/kpis/preview', write, 'POST', previewBody, 404);
+  await json('performance/kpis/preview', read, 'POST', previewBody, 403);
+  console.log('PERFORMANCE_SIMULATION_PREVIEW_ONLY=PASS; PERFORMANCE_KPI_PREVIEW_NO_DEFINITION_BOUNDARY=PASS');
+  console.log('PERFORMANCE_COMPATIBILITY_READ_ENDPOINTS=' + performanceRoutes.length + '; PERFORMANCE_DENIED_ENDPOINTS=' + performanceRoutes.length + '; ORPHAN_RECORDS=0; DUPLICATE_CURRENT_REVISIONS=0');
   console.log('AUTHENTICATED_SQL_HTTP=PASS; TENANT_BRANCH=PASS; DYNAMIC_TYPES=9; STARTER_CATEGORIES=5; LIFECYCLE=PASS; WORKBOOK=PASS; CANONICAL_SIDE_EFFECTS=0');
   if (process.argv.includes('--benchmark')) {
     gate = 'benchmarks';
