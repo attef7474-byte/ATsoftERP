@@ -405,6 +405,8 @@ export const sidebarGroups: SidebarGroup[] = [
           { id: 'perf-coverage', labelKey: 'navigation.performanceCoverage', route: '/admin/performance/coverage', permission: 'performance-coverage:read' },
           { id: 'perf-kpi-coverage', labelKey: 'navigation.performanceKpiCoverage', route: '/admin/performance/kpi-coverage', permission: 'performance-kpi-coverage:read' },
           { id: 'perf-scoring', labelKey: 'navigation.performanceScoring', route: '/admin/performance/scoring', permission: 'performance-weight:read' },
+          { id: 'perf-daily', labelKey: 'navigation.performanceDaily', route: '/admin/performance/daily', permission: 'performance-result:read' },
+          { id: 'perf-runs', labelKey: 'navigation.performanceCalculationRuns', route: '/admin/performance/calculation-runs', permission: 'performance-run:read' },
         ],
       },
     ],

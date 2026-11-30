@@ -35,4 +35,12 @@ export const PERFORMANCE_PERMISSIONS: { key: string; module: string; action: str
   { key: 'performance-scoring-rule:deactivate', module: 'performance-scoring-rule', action: 'deactivate' },
   { key: 'performance-simulation:read', module: 'performance-simulation', action: 'read' },
   { key: 'performance-config-coverage:read', module: 'performance-config-coverage', action: 'read' },
+  // Phase 4: daily result/evidence/run authorities and controlled execution.
+  { key: 'performance-result:read', module: 'performance-result', action: 'read' },
+  { key: 'performance-evidence:read', module: 'performance-evidence', action: 'read' },
+  { key: 'performance-run:read', module: 'performance-run', action: 'read' },
+  { key: 'performance-run:execute', module: 'performance-run', action: 'execute' },
+  { key: 'performance-recalculate:execute', module: 'performance-recalculate', action: 'execute' },
+  { key: 'performance-backfill:execute', module: 'performance-backfill', action: 'execute' },
+  { key: 'performance-schedule:execute', module: 'performance-schedule', action: 'execute' },
 ];

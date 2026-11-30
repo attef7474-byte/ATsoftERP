@@ -76,6 +76,8 @@ describe('Phase 3 mandatory gates', () => {
     beforeEach(() => {
       const emptyMany = () => jest.fn().mockResolvedValue([]);
       prisma = {
+        $transaction: jest.fn(async (cb: any) => cb(prisma)),
+        $queryRaw: jest.fn().mockResolvedValue([{ result: 0 }]),
         performanceKpiDefinition: { findFirst: jest.fn() },
         performanceProfile: { findFirst: jest.fn(), findMany: emptyMany() },
         performanceKpiTarget: { findFirst: jest.fn(), findMany: emptyMany(), create: jest.fn(), update: jest.fn(), count: jest.fn() },
@@ -98,11 +100,16 @@ describe('Phase 3 mandatory gates', () => {
       await expect(svc.createWeight({ performanceProfileId:'p1', kpiDefinitionId:'k1', weightPercent:101, effectiveFrom:'2026-01-01T00:00:00Z' } as any, ctx, 'u1')).rejects.toBeInstanceOf(BadRequestException);
 
       const existing = { id:'w1', companyId:'c1', performanceProfileId:'p1', kpiDefinitionId:'k1', status:'DRAFT', weightPercent:D('100.5'), effectiveFrom:d('2026-01-01'), effectiveTo:null };
-      prisma.performanceProfileKpiWeight.findFirst.mockResolvedValueOnce(existing).mockResolvedValueOnce(null);
-      prisma.performanceProfileKpiWeight.update.mockResolvedValueOnce({ ...existing, status:'ACTIVE' }).mockResolvedValueOnce({ ...existing, status:'DRAFT' });
+      // first call: outside tx read; second: inside tx read; third: assertNoOverlap
+      prisma.performanceProfileKpiWeight.findFirst
+        .mockResolvedValueOnce(existing)
+        .mockResolvedValueOnce(existing)
+        .mockResolvedValueOnce(null);
+      prisma.performanceProfileKpiWeight.update.mockResolvedValue({ ...existing, status: 'ACTIVE' });
       prisma.performanceProfileKpiWeight.findMany.mockResolvedValue([{ weightPercent:D('100.5') }]);
       await expect(svc.activateWeight('w1', ctx, 'u1')).rejects.toMatchObject({ response: { errors: [{ code: 'validation.invalidWeightTotal' }] } });
-      expect(prisma.performanceProfileKpiWeight.update).toHaveBeenNthCalledWith(2, { where: { id: 'w1' }, data: { status: 'DRAFT', updatedById: 'u1' } });
+      // Atomic tx: invalid total must reject; no ACTIVATE success audit.
+      expect(audit.logBusiness).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'ACTIVATE', entity: 'PerformanceProfileKpiWeight', entityId: 'w1' }));
     });
 
     it('PROFILE_READINESS reasons and READY_FOR_SCORING', async () => {
@@ -258,11 +265,19 @@ describe('Phase 3 mandatory gates', () => {
       expect(Reflect.getMetadata('permissions', proto['coverage'])).toEqual(['performance-config-coverage:read']);
     });
 
-    it('NO_PERSISTENCE schema absence for Phase 4 models', () => {
+    it('PHASE4_ONLY_DAILY_AUTHORITY: no weekly/monthly/ranking persistence models', () => {
       const schemaPath = path.resolve(__dirname, '../../../../prisma/schema.prisma');
       const schema = fs.readFileSync(schemaPath, 'utf8');
-      for (const model of ['EmployeePerformanceResult','EmployeePerformancePeriod','EmployeePerformanceKpiResult','DailyScore','MonthlyScore']) {
+      for (const model of [
+        'WeeklyPerformanceResult','MonthlyPerformanceResult','QuarterlyPerformanceResult','AnnualPerformanceResult',
+        'EmployeeRanking','PerformanceBonus','PerformancePenalty','AttendanceScore',
+      ]) {
         expect(schema).not.toMatch(new RegExp(`model\\s+${model}\\b`));
+      }
+      for (const model of [
+        'PerformanceCalculationRun','EmployeePerformanceDailyResult','EmployeePerformanceDailyKpiResult','EmployeePerformanceEvidenceReference',
+      ]) {
+        expect(schema).toMatch(new RegExp(`model\\s+${model}\\b`));
       }
     });
   });

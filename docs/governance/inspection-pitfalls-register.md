@@ -1,6 +1,6 @@
 # Cross-Prompt Inspection Pitfalls Register
-Status: ACTIVE — permanent, applies to every prompt/session  
-Last updated: 2026-11-21
+Status: ACTIVE — permanent, applies to every prompt/session
+Last updated: 2026-11-30
 Provenance: Phase 2 unified receipt voucher discovery, implementation, validation, deployment, and browser proof.
 
 ## 0. العربية — قاعدة دائمة
@@ -300,3 +300,103 @@ Applied during the final production closeout: P01, P05, P09, P10, P11, P12, P16,
 | P72 | The portable shell scanner rejected complex inline commands with nested here-strings or inline C# as `unterminated-quote` / `invalid-structure`. | Write complex UI Automation proof and documentation update logic to a helper `.ps1` file in task-owned scratch, execute it with `-File`, and delete only task-owned helper files after proof. Do not rely on nested here-strings in a single shell command. | ACTIVE CHECK |
 
 Applied: P01, P05, P09, P12, P16, P17, P18, P26, P52-P56, P59-P72 and PERSONNEL-P1-01 where relevant. Post-deployment proof was read-only: no production mutation was repeated, no synthetic data was created, no credentials were accessed, and no Phase 4 migration or scheduler was enabled.
+## Performance Phase 4 daily engine preventive checks - 2026-11-25
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| PERF-P4-01 | A recovered source-adapter retry compared equal to a prior ERROR result because the deterministic source fingerprint included only KPI values/evidence/config, not error state. This could incorrectly return UNCHANGED instead of creating a new revision after the source recovered. | Include result/error state in the deterministic fingerprint (`status`, `errorDetail`, `sourceErrors`) and never use ad-hoc suffixes like `:ERROR_RETRY`. Add tests proving: identical ERROR rerun is unchanged/idempotent, recovered success after identical prior error fingerprint state creates a new revision, and error-detail changes change the fingerprint. | ACTIVE CHECK |
+| PERF-P4-02 | Phase 4 worktree had no local `node_modules`; copying deps into a dotted temp path required explicit Jest `--runTestsByPath` and isolated Prisma client generation. | Provision isolated dependencies in the Phase 4 worktree, run `prisma generate` there, and use explicit `--runTestsByPath` for focused Jest runs in dotted temp worktrees. Do not recreate junctions to an unrelated dirty workspace. | ACTIVE CHECK |
+| PERF-P4-03 | Daily detail UI needs to show "source changed" without mutating data or recalculating. | Add a read-only source-status endpoint that runs the canonical simulation/fingerprint probe, compares against stored fingerprint, and never writes. Gate it with read permission and cover it with tenant-isolation tests. | ACTIVE CHECK |
+
+
+| P75 | A Phase 4 weight-set UI helper and i18n key used the literal `Draft` (`selectAllDraft`), which the Phase 3 static no-hardcoded-enum guard rejects in raw page source even though the rendered label came from locale files. | Do not put English enum/status words in frontend identifiers or i18n key names; scan raw page source for forbidden enum literals after every Phase 4 UI edit, and keep EN/AR keys synchronized when renaming. | ACTIVE CHECK |
+
+Applied during Phase 4 implementation: P01, P02, P05, P09, P10, P12, P16, P20, P26, P52-P74, PERSONNEL-P1-05, PERSONNEL-P34-01/04/06, PERF-P4-01..03. Phase 4 remains additive, no production writes, no scheduler activation, no mock operational data, no Phase 5 scope.
+| 2026-11-29 | Performance Phase 4 final validation | P05/P12/P16/P31/P42/P46, PERF-P4-01..03 and P50/P51 applied where relevant; normalized all changed files to LF, verified `git diff --check`, reran focused API/perf tests and full web logic regression. | P75 added for the static enum-literal guard triggered by `selectAllDraft`; key/identifier renamed to `selectAllEligible` in EN/AR. |
+
+## Performance Phase 4 final tenant-isolation defect — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P73 | `GET /performance/daily/:id` returned HTTP 200 with an empty body for Company B reading Company A's result; the scoped query returned null but the controller treated null as success. | Add an explicit scoped `NotFoundException` with `performance.dailyResultNotFound` whenever a tenant-owned direct read finds no row. Assert both allowed-read scoping and foreign-id rejection in service tests, then prove HTTP 404 with the isolated tenant principal. | ACTIVE CHECK — fixed in Phase 4 final tree; runtime rerun PASS |
+
+Applied: P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P73; no Production writes, migrations, deployment, or scheduler activation.
+
+## Browser-discovered KPI raw-status i18n defect — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P74 | EN/AR daily detail KPI table showed the fallback text `The requested text could not be displayed.` for `rawStatus=CALCULABLE` because `StatusPill` mapped KPI statuses to `status_*` keys instead of the existing mirrored `rawStatus_*` keys. | Add a distinct `rawStatus` pill mode, use it for KPI rows, assert source wiring and mirrored EN/AR keys in the frontend contract test, and verify the rendered label in both browser locales. | ACTIVE CHECK — fixed; EN/LTR and AR/RTL browser revalidation PASS |
+
+Applied: P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P73, P74; no Production writes, migrations, deployment, or scheduler activation.
+
+## Performance Phase 4 final validation environment and static-gate checks — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P76 | `prisma generate` failed in the Phase 4 worktree because its ignored `@prisma/client/runtime` directory lacked same-version generated runtime JS/MJS files, producing `ENOENT ... query_compiler_fast_bg.sqlserver.js`. | Before treating a generated-client error as a schema defect, compare the worktree runtime directory with the primary checkout at the same Prisma package version. Restore only the missing ignored runtime files from that identical version, set a non-secret placeholder `DATABASE_URL` for offline validate/generate, and rerun validate/generate/typecheck/build/full regression. Never change tracked source or environment files as a workaround. | ACTIVE CHECK — repaired and all downstream gates PASS |
+
+Applied during final closeout: P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P73, P74, P75, P76 and PERF-P4-01..03. The route-contract checker still reports the known pre-existing inventory-panel baseline (3 malformed / 3 unresolved); the checker and implicated files are unmodified versus HEAD. No Production writes, migrations, deployment, scheduler activation, merge, or shared-branch push occurred.
+
+## Performance Phase 4 staged-diff EOF check — 2026-11-29
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P77 | The staged Phase 4 tree failed `git diff --cached --check` with `new blank line at EOF` in `daily-performance-batch.service.ts` even though the unstaged `git diff --check` passed. | Run both unstaged and staged whitespace checks before commit; trim trailing blank lines to exactly one LF on the exact file, restage that explicit file, rerun staged check, and rerun the full API regression after the byte-level fix. | ACTIVE CHECK — fixed; staged check PASS and full API regression PASS after fix |
+
+Applied: P77 in addition to P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P73, P74, P75, P76 and PERF-P4-01..03. Exact final staged tree: 46 files, all LF-only, `git diff --cached --check` PASS, 291 API suites / 5531 tests and 142 web suites / 2621 tests PASS after final byte-level fixes.
+
+## Performance Phase 4 hardened final proof traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P78 | Prisma `7.8.0` rejected SQL Server `Snapshot` isolation with `Invalid isolation level: SNAPSHOT` / `Transaction API error: Invalid isolation level: SNAPSHOT`. | Use `Prisma.TransactionIsolationLevel.Serializable` as the supported DB-authoritative consistent-view primitive; never claim snapshot semantics from an unsupported Prisma enum. | ACTIVE CHECK |
+| P79 | Stopping a PowerShell/cmd wrapper PID did not stop the child Node listener on owned proof ports. | Resolve the actual listener with `Get-NetTCPConnection -LocalPort <port> -State Listen` and stop that PID; verify the port is free and the replacement listener PID afterward. | ACTIVE CHECK |
+| P80 | SQL Server treated unbracketed `rowCount` as a reserved word in proof queries. | Bracket it as `[rowCount]` in every staging-batch query and never rely on an unquoted alias. | ACTIVE CHECK |
+| P81 | `SUM(NOT EXISTS (...))` failed with `Msg 130` in SQL Server. | Compute orphan flags in a CTE with `CASE WHEN ... THEN 1 ELSE 0 END`, then aggregate the flag; do not aggregate a predicate directly. | ACTIVE CHECK |
+| P82 | Concatenating `COUNT(*)` directly to a string failed with `Msg 245`. | Cast every aggregate to `varchar`/`bigint` before string concatenation in proof queries. | ACTIVE CHECK |
+| P83 | Using `of` as a SQL alias produced `Msg 156` because it is reserved. | Avoid reserved aliases; use explicit short aliases such as `o` or `outcome`. | ACTIVE CHECK |
+| P84 | Joining staging evidence to daily results with `dailyResultId` failed with `Msg 207`; the staging table uses `runId`. | Join `performance_evidence_staging_batches.runId` to `performance_calculation_runs.id` (or `employee_performance_daily_results.calculationRunId`) and verify column names before writing proof SQL. | ACTIVE CHECK |
+| P85 | A proof script run outside the repository lost module resolution for `iconv-lite` because it depended on ambient `NODE_PATH`. | Run proof scripts with the workspace `node_modules` resolution context explicitly available, or keep proof SQL in `sqlcmd`/PowerShell and avoid ambient Node module assumptions. | ACTIVE CHECK |
+| P86 | The bounded-evidence verifier hard-coded `500` as the maximum staging batch size and applied full expected KPI/evidence counts to the deliberately truncated `eover` scenario, producing false `PASS=False` for correct data. | Derive the maximum batch size as `min(expected rows, configured batch limit)`; for `INCOMPLETE` truncation scenarios expect zero published KPI/evidence rows while retaining the full staged/aborted row totals. | ACTIVE CHECK |
+| P87 | A retry-lineage proof run against a bounded-evidence matrix date mutated the source `responseStartedAt`, changing the stored fingerprint and failing the matrix verifier. | Isolate retry fixtures on a non-matrix date (for example `2026-11-20`), snapshot source timestamps before/after, and restore any accidentally mutated matrix source to its exact pre-proof value before rerunning the verifier. | ACTIVE CHECK |
+| P88 | Outcome-row assertions used `|*|ERROR|*` and found zero rows because `sqlcmd` prefixes each outcome with `O\|`. | Match the actual row prefix (`O\|*\|ERROR\|*`) and derive person IDs from the same split result; verify one sample row before asserting counts. | ACTIVE CHECK |
+| P89 | PowerShell expanded `"sys-retry:$parentRunId:attempt:%"` to `sys-retry:%`, making a proof-only fault trigger match unintended internal retries; a count query returned 39 instead of 5. | Use `${parentRunId}` (or string concatenation) before a literal colon in double-quoted PowerShell strings; parse-check the script and assert the exact generated pattern before execution. | ACTIVE CHECK |
+| P90 | A successful retry after a source change returned `SOURCE_CHANGED` and kept revision 1 because the engine only republishes when the existing current result status is `ERROR`. | Prime the exact isolated-date current result to `ERROR` for proof of new-revision recovery, or assert `SOURCE_CHANGED` honestly when the existing result is `CALCULATED`; never claim a new revision without observing `revision > 1`. | ACTIVE CHECK |
+| P91 | Copying a downtime-log fixture with an invented `requestId` violated `downtime_logs_requestId_fkey`. | Preserve a NULL `requestId` (or reference an existing maintenance request) when cloning source rows; run the exact guarded INSERT directly once to expose FK errors before embedding it in a proof script. | ACTIVE CHECK |
+| P92 | Adding a second technician session to the shared maintenance execution used by all matrix sources changed the technician split from 1 to 2, halved contribution minutes, and invalidated every matrix fingerprint. | Give proof-only sessions a separate execution ID, or delete the exact session row immediately after the retry proof; re-run the bounded-evidence matrix verifier after any source-shape change. | ACTIVE CHECK |
+| P93 | PowerShell parameterless functions defined as `function Foo()` cannot be invoked as `Foo()`; the proof script failed at parse time before any API call. | Parse every proof script with `[System.Management.Automation.Language.Parser]::ParseFile` before execution and invoke parameterless functions as `Foo`. | ACTIVE CHECK |
+
+Applied during hardened final proof setup and retry-lineage correction: P05, P12, P16, P17, P20, P26, P52, P53, P56, P73, P74, P76, P77, PERF-P4-01..03, and P78-P93 where relevant. Retry lineage v2 passed all 18 checks (five ordered attempts, exhaustion, selective retry, tenant denial, reserved prefix rejection, and revision 1→2). Corrective work remains additive on the owned branch/clone; no Production writes, scheduler activation, commit, or push has occurred.
+
+## Performance Phase 4 source-consistency proof traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P94 | PowerShell native-argument passing stripped the double quotes inside a `node -e '...require("fs")...'` script, producing `SyntaxError: Unexpected token '.'`. | Put reusable Node proof logic in a `.js` file and invoke `node <file> <arg>`; use absolute `require(...)` paths when the script lives outside the workspace. | ACTIVE CHECK |
+| P95 | Windows PowerShell 5.1 rejected `Get-Date -AsUTC`. | Use `[DateTime]::UtcNow.ToString('o')` in proof scripts that must write UTC timestamps. | ACTIVE CHECK |
+| P96 | PowerShell variables are case-insensitive; assigning `$calcJobErr` silently overwrote the previously defined `$CalcJobErr` output path, causing `Set-Content` to receive an empty `LiteralPath` after the proof had already executed. | Give path and result variables distinct names (for example `$CalcJobErrPath` versus `$calcJobOutput`) and validate critical paths before native/background work. | ACTIVE CHECK |
+| P97 | A SQL `AFTER INSERT` trigger that throws during staging rolls back the inserted staging rows, so an error-path proof cannot observe durable `ABORTED` rows. | For the durable staging-abort/no-publish proof, scope an `AFTER UPDATE` trigger to the exact run where `status` becomes `COMMITTED`; the failed persistence transaction rolls back the result/KPI/evidence writes while prepared `STAGED` rows survive and the batch catch marks them `ABORTED`. | ACTIVE CHECK |
+| P98 | Re-running a proof after a partial failure left a mutated source fixture and a current result with the old fingerprint, which would honestly return `UNCHANGED` instead of republishing for the new barrier run. | Make proof setup idempotent: delete exact proof result children/rows and source fixtures before recreating them, and use fresh exact `clientRequestId` values. | ACTIVE CHECK |
+
+Applied during P4-FINAL-02 consistency proof setup: P78-P98 where relevant. Static server-timezone evidence recorded `SERVER_TIMEZONE_DEPENDENCY=0`; scheduler, batch, and calculator lifecycle/closure times use SQL Server `SYSUTCDATETIME()`, and all `Intl.DateTimeFormat` calls use an explicitly resolved IANA business timezone. No Production writes or scheduler activation occurred.
+
+## Performance Phase 4 consistency-proof finalization traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P99 | A stale earlier proof process remained alive with SQL locks and stalled a corrected proof after the API work had already completed. | Enumerate `Win32_Process` by command line, stop and verify every prior proof process before rerunning, and use fresh exact `clientRequestId` values for the new run. | ACTIVE CHECK |
+| P100 | Windows PowerShell 5.1 `ConvertTo-Json -Depth 12` hung indefinitely while serializing a large evidence object containing nested ordered dictionaries and PSCustomObject arrays, so the evidence file was never written. | Use a small deterministic recursive JSON serializer or flatten nested objects to scalar/string arrays before writing evidence; log a checkpoint immediately before serialization and never treat API success as evidence success. | ACTIVE CHECK |
+| P101 | Proof assertions wrongly assumed every evidence row came from the single mutated fixture and that a valid run must calculate zero employees; the fixture set also contained a companion source and the run legitimately calculated one employee. | Derive assertions from the exact fixture ID and observed honest counts: require the mutated fixture's pre-mutation contribution, successful run status with failed=0, and full staged/aborted totals; do not hard-code an unrelated zero-count expectation. | ACTIVE CHECK |
+
+Applied during P4-FINAL-02 final evidence finalization: P78-P101 where relevant. Consolidated consistency/error evidence reached `ALL_PASS=True` with the external source writer waiting within 0.001 seconds of calculation finalization, evidence occurring before the DB snapshot, pre-mutation contribution retained, post-mutation `SOURCE_CHANGED`, and staging-fault rows durably `ABORTED` with zero published results. No Production writes or scheduler activation occurred.
+
+## Performance Phase 4 audit A/B corrective traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P102 | A technical `ERROR` from a source adapter could supersede a valid current `CALCULATED` daily result during explicit recalculation, replacing a real daily fact with an execution failure. | Treat `mapped.status === 'ERROR'` with an existing non-ERROR current result as a preservation path: abort staging, record a retryable ERROR outcome bound to the unchanged current result ID, return `ERROR`, and make no result/KPI/evidence update or create. Cover structured `sourceErrors`, thrown adapters, staging count failure, evidence persist failure, and ownership loss. | ACTIVE CHECK — fixed in corrective commit; focused tests PASS |
+| P103 | Run-ownership fencing was checked only after fingerprint/`SOURCE_CHANGED` early returns, so a stale worker could still publish a durable outcome without proving the lease. | Move the claim-token assertion to the start of the persistence transaction, before every durable write including preservation-path outcomes and staging state changes. | ACTIVE CHECK — fixed; ownership-loss regression PASS |
+| P104 | A Node inspector memory proof initially returned HTTP 404 because the API route omitted the `/performance` controller segment; a false failure could be misread as a bounded-memory result. | Assert the exact HTTP 201 response and `status='COMPLETED'` before accepting heap/RSS samples; keep the inspector token out of evidence files. | ACTIVE CHECK — corrected proof reached 201 with 235 samples |
+
+Applied in the corrective audit: P05, P12, P16, P17, P20, P26, P52-P77, P78-P104 where relevant. No Production writes, migration, scheduler activation, Phase 5 work, or shared-branch push occurred.

@@ -303,6 +303,8 @@ model Company {
   performanceKpiTargets              PerformanceKpiTarget[]
   performanceProfileKpiWeights       PerformanceProfileKpiWeight[]
   performanceKpiScoringRules         PerformanceKpiScoringRule[]
+  performanceCalculationRuns         PerformanceCalculationRun[]
+  performanceDailyResults            EmployeePerformanceDailyResult[]
   shiftHandovers                     ShiftHandover[]
   shiftHandoverItems                 ShiftHandoverItem[]
   valuationPolicies                  InventoryValuationPolicy[]
@@ -417,6 +419,8 @@ model Branch {
   inventoryLocks                   InventoryLock[]
   personAssignments                OperationalPersonAssignment[]
   shiftHandovers                   ShiftHandover[]
+  performanceCalculationRuns       PerformanceCalculationRun[]
+  performanceDailyResults          EmployeePerformanceDailyResult[]
   productionRunCostSnapshots       ProductionRunCostSnapshot[]
 
   maintenanceExecutions      MaintenanceTask[]
@@ -3161,6 +3165,8 @@ model OperationalPerson {
   assignments                OperationalPersonAssignment[]
   outgoingHandovers          ShiftHandover[]               @relation("OutgoingPerson")
   incomingHandovers          ShiftHandover[]               @relation("IncomingPerson")
+
+  performanceDailyResults EmployeePerformanceDailyResult[]
 
   @@index([code])
   @@index([category])
@@ -6543,6 +6549,7 @@ model PerformanceProfile {
   kpiTargets       PerformanceKpiTarget[]
   kpiWeights       PerformanceProfileKpiWeight[]
   kpiScoringRules  PerformanceKpiScoringRule[]
+  dailyResults     EmployeePerformanceDailyResult[]
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -6619,6 +6626,7 @@ model PerformanceKpiDefinition {
   targets              PerformanceKpiTarget[]
   profileWeights       PerformanceProfileKpiWeight[]
   scoringRules         PerformanceKpiScoringRule[]
+  dailyResults         EmployeePerformanceDailyKpiResult[]
 
   @@unique([companyId, code])
   @@index([companyId])
@@ -7294,4 +7302,277 @@ model OperationalCaptureReading {
   exceptionReason String? @db.NVarChar(1000)
   @@unique([revisionId, counterId])
   @@map("operational_capture_readings")
+// PERFORMANCE-P4: immutable daily calculation run and result snapshot authorities.
+// Additive only. No weekly/monthly/aggregation/ranking/payroll/attendance authority.
+
+model PerformanceCalculationRun {
+  id                String                           @id @default(cuid()) @db.NVarChar(200)
+  companyId         String                           @db.NVarChar(1000)
+  branchId          String                           @db.NVarChar(1000)
+  company           Company                          @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branch            Branch                           @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  requestKeyHash    String                           @db.NVarChar(128)
+  clientRequestId   String                           @db.NVarChar(300)
+  clientRequestHash String                           @db.NVarChar(128)
+  periodType        String                           @default("DAILY") @db.NVarChar(20)
+  performanceDate   DateTime                         @db.DateTime2
+  dateFrom          DateTime                         @db.DateTime2
+  dateTo            DateTime                         @db.DateTime2
+  businessTimezone  String                           @default("UTC") @db.NVarChar(100)
+  status            String                           @default("PENDING") @db.NVarChar(30)
+  triggerType       String                           @db.NVarChar(30)
+  triggeredByUserId String?                          @db.NVarChar(1000)
+  engineVersion     String                           @db.NVarChar(100)
+  startedAt         DateTime?                        @db.DateTime2
+  completedAt       DateTime?                        @db.DateTime2
+  ownerInstanceId   String?                          @db.NVarChar(200)
+  claimToken        String?                          @db.NVarChar(128)
+  heartbeatAt       DateTime?                        @db.DateTime2
+  recoveredAt       DateTime?                        @db.DateTime2
+  recoveryReason    String?                          @db.NVarChar(4000)
+  eligibleEmployees Int                              @default(0)
+  calculated        Int                              @default(0)
+  incomplete        Int                              @default(0)
+  notApplicable     Int                              @default(0)
+  failed            Int                              @default(0)
+  unchanged         Int                              @default(0)
+  sourceChanged     Int                              @default(0)
+  errorSummary      String?                          @db.NVarChar(4000)
+  metadataJson      String?                          @db.NVarChar(4000)
+  results           EmployeePerformanceDailyResult[]
+  createdAt         DateTime                         @default(now()) @db.DateTime2
+  updatedAt         DateTime                         @updatedAt @db.DateTime2
+
+  @@unique([requestKeyHash], map: "p4_run_request_uq")
+  @@unique([clientRequestHash], map: "p4_run_client_request_uq")
+  @@index([companyId, branchId, performanceDate], map: "p4_run_scope_ix")
+  @@index([companyId, branchId, status, createdAt], map: "p4_run_status_ix")
+  @@map("performance_calculation_runs")
+}
+
+model PerformanceSchedulerLock {
+  id              String    @id @default(cuid()) @db.NVarChar(200)
+  lockKey         String    @unique @db.NVarChar(200)
+  ownerToken      String?   @db.NVarChar(128)
+  ownerInstanceId String?   @db.NVarChar(200)
+  leaseUntil      DateTime? @db.DateTime2
+  heartbeatAt     DateTime? @db.DateTime2
+  reason          String?   @db.NVarChar(200)
+  createdAt       DateTime  @default(now()) @db.DateTime2
+  updatedAt       DateTime  @updatedAt @db.DateTime2
+
+  @@index([leaseUntil], map: "p4_sched_lock_lease_ix")
+  @@map("performance_scheduler_locks")
+}
+
+model EmployeePerformanceDailyResult {
+  id                             String                                 @id @default(cuid()) @db.NVarChar(200)
+  companyId                      String                                 @db.NVarChar(1000)
+  branchId                       String                                 @db.NVarChar(1000)
+  company                        Company                                @relation(fields: [companyId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  branch                         Branch                                 @relation(fields: [branchId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  operationalPersonId            String                                 @db.NVarChar(1000)
+  operationalPerson              OperationalPerson                      @relation(fields: [operationalPersonId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  performanceDate                DateTime                               @db.DateTime2
+  evaluationContextKey           String                                 @default("DAILY") @db.NVarChar(100)
+  identityHash                   String                                 @db.NVarChar(128)
+  revision                       Int                                    @default(1)
+  isCurrent                      Boolean                                @default(true)
+  status                         String                                 @db.NVarChar(30)
+  statusReason                   String?                                @db.NVarChar(100)
+  configurationCoverageStatus    String?                                @db.NVarChar(50)
+  performanceProfileId           String?                                @db.NVarChar(1000)
+  performanceProfile             PerformanceProfile?                    @relation(fields: [performanceProfileId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  performanceProfileCodeSnapshot String?                                @db.NVarChar(100)
+  performanceProfileNameSnapshot String?                                @db.NVarChar(200)
+  assignmentSnapshot             String?                                @db.NVarChar(300)
+  supervisorNameSnapshot         String?                                @db.NVarChar(200)
+  supervisorCodeSnapshot         String?                                @db.NVarChar(100)
+  calculationRunId               String                                 @db.NVarChar(200)
+  calculationRun                 PerformanceCalculationRun              @relation(fields: [calculationRunId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  engineVersion                  String                                 @db.NVarChar(100)
+  calculationVersion             String                                 @db.NVarChar(100)
+  weightedScore                  Decimal?                               @db.Decimal(9, 4)
+  completenessPercent            Decimal                                @default(0) @db.Decimal(7, 4)
+  requiredKpiCount               Int                                    @default(0)
+  calculatedKpiCount             Int                                    @default(0)
+  missingKpiCount                Int                                    @default(0)
+  informationalKpiCount          Int                                    @default(0)
+  totalEvidenceCount             Int                                    @default(0)
+  exclusionCount                 Int                                    @default(0)
+  calculatedAt                   DateTime                               @db.DateTime2
+  calculatedByType               String                                 @db.NVarChar(30)
+  calculatedByUserId             String?                                @db.NVarChar(1000)
+  businessTimezone               String                                 @default("UTC") @db.NVarChar(100)
+  sourceWindowStart              DateTime                               @db.DateTime2
+  sourceWindowEnd                DateTime                               @db.DateTime2
+  sourceFingerprint              String                                 @db.NVarChar(128)
+  /** P4-FINAL-02: DB-authoritative snapshot timestamp of all source reads for this revision. */
+  snapshotAt                     DateTime?                              @db.DateTime2
+  recalculationReason            String?                                @db.NVarChar(100)
+  supersedesId                   String?                                @db.NVarChar(200)
+  supersedes                     EmployeePerformanceDailyResult?        @relation("PerformanceDailyRevision", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  supersededBy                   EmployeePerformanceDailyResult[]       @relation("PerformanceDailyRevision")
+  kpiResults                     EmployeePerformanceDailyKpiResult[]
+  evidence                       EmployeePerformanceEvidenceReference[]
+  createdAt                      DateTime                               @default(now()) @db.DateTime2
+  updatedAt                      DateTime                               @updatedAt @db.DateTime2
+
+  @@unique([identityHash, revision], map: "p4_daily_revision_uq")
+  @@index([companyId, branchId, performanceDate, status], map: "p4_daily_scope_ix")
+  @@index([companyId, branchId, operationalPersonId, performanceDate], map: "p4_daily_employee_ix")
+  @@index([calculationRunId], map: "p4_daily_run_ix")
+  @@index([isCurrent, performanceDate], map: "p4_daily_current_ix")
+  @@map("employee_performance_daily_results")
+}
+
+model EmployeePerformanceDailyKpiResult {
+  id                      String                                 @id @default(cuid()) @db.NVarChar(200)
+  dailyResultId           String                                 @db.NVarChar(200)
+  dailyResult             EmployeePerformanceDailyResult         @relation(fields: [dailyResultId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  companyId               String                                 @db.NVarChar(1000)
+  kpiDefinitionId         String                                 @db.NVarChar(1000)
+  kpiDefinition           PerformanceKpiDefinition               @relation(fields: [kpiDefinitionId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  kpiCodeSnapshot         String                                 @db.NVarChar(100)
+  kpiNameSnapshot         String                                 @db.NVarChar(200)
+  kpiNameArSnapshot       String?                                @db.NVarChar(200)
+  kpiNameEnSnapshot       String?                                @db.NVarChar(200)
+  domainSnapshot          String?                                @db.NVarChar(50)
+  measurementUnitSnapshot String?                                @db.NVarChar(30)
+  directionSnapshot       String?                                @db.NVarChar(30)
+  rawStatus               String                                 @db.NVarChar(50)
+  rawValue                Decimal?                               @db.Decimal(20, 6)
+  numerator               Decimal?                               @db.Decimal(20, 6)
+  denominator             Decimal?                               @db.Decimal(20, 6)
+  targetSnapshotJson      String?                                @db.NVarChar(4000)
+  targetResolutionJson    String?                                @db.NVarChar(4000)
+  scoringRuleSnapshotJson String?                                @db.NVarChar(4000)
+  scoringModeSnapshot     String?                                @db.NVarChar(40)
+  ruleRevisionSnapshot    Int?
+  weightPercent           Decimal                                @db.Decimal(7, 4)
+  isRequired              Boolean                                @default(false)
+  isInformational         Boolean                                @default(false)
+  score                   Decimal?                               @db.Decimal(9, 4)
+  scoreStatus             String                                 @db.NVarChar(50)
+  weightedContribution    Decimal?                               @db.Decimal(9, 6)
+  evidenceCount           Int                                    @default(0)
+  exclusionCount          Int                                    @default(0)
+  exclusionReasonsJson    String?                                @db.NVarChar(4000)
+  explanation             String?                                @db.NVarChar(4000)
+  rawExplanation          String?                                @db.NVarChar(4000)
+  rawCalculationVersion   String?                                @db.NVarChar(50)
+  versionsJson            String?                                @db.NVarChar(2000)
+  evidence                EmployeePerformanceEvidenceReference[]
+  createdAt               DateTime                               @default(now()) @db.DateTime2
+
+  @@unique([dailyResultId, kpiDefinitionId], map: "p4_daily_kpi_uq")
+  @@index([companyId, kpiDefinitionId, rawStatus], map: "p4_daily_kpi_lookup_ix")
+  @@map("employee_performance_daily_kpi_results")
+}
+
+model EmployeePerformanceEvidenceReference {
+  id                    String                            @id @default(cuid()) @db.NVarChar(200)
+  dailyKpiResultId      String                            @db.NVarChar(200)
+  dailyResultId         String                            @db.NVarChar(200)
+  companyId             String                            @db.NVarChar(1000)
+  kpiResult             EmployeePerformanceDailyKpiResult @relation(fields: [dailyKpiResultId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  dailyResult           EmployeePerformanceDailyResult    @relation(fields: [dailyResultId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  sourceType            String                            @db.NVarChar(100)
+  sourceId              String                            @db.NVarChar(1000)
+  sourceNumber          String?                           @db.NVarChar(200)
+  occurredAt            DateTime?                         @db.DateTime2
+  contributionType      String?                           @db.NVarChar(100)
+  contributionValueJson String?                           @db.NVarChar(2000)
+  contextJson           String?                           @db.NVarChar(2000)
+  createdAt             DateTime                          @default(now()) @db.DateTime2
+
+  @@index([dailyKpiResultId], map: "p4_evidence_kpi_ix")
+  @@index([dailyResultId], map: "p4_evidence_daily_ix")
+  @@index([companyId, sourceType, sourceId], map: "p4_evidence_source_ix")
+  @@map("performance_evidence_references")
+}
+
+// P4-FINAL-01: bounded, DB-backed evidence staging. At most one bounded page is held in
+// application memory; publication is atomic with the daily result transaction.
+model PerformanceEvidenceStagingBatch {
+  id          String    @id @default(cuid()) @db.NVarChar(200)
+  stagingKey  String    @db.NVarChar(300)
+  runId       String    @db.NVarChar(200)
+  companyId   String    @db.NVarChar(1000)
+  branchId    String    @db.NVarChar(1000)
+  kpiCode     String    @db.NVarChar(100)
+  kpiId       String    @db.NVarChar(1000)
+  batchIndex  Int
+  rowCount    Int
+  payloadJson String    @db.NVarChar(Max)
+  payloadHash String    @db.NVarChar(64)
+  status      String    @default("STAGED") @db.NVarChar(30)
+  createdAt   DateTime  @default(now()) @db.DateTime2
+  updatedAt   DateTime  @updatedAt @db.DateTime2
+  consumedAt  DateTime? @db.DateTime2
+
+  @@unique([stagingKey, kpiCode, batchIndex], map: "p4_evidence_stage_uq")
+  @@index([stagingKey, status, batchIndex], map: "p4_evidence_stage_lookup_ix")
+  @@index([runId, status], map: "p4_evidence_stage_run_ix")
+  @@index([createdAt, status], map: "p4_evidence_stage_expiry_ix")
+  @@map("performance_evidence_staging_batches")
+}
+
+// P4-FINAL-03: authoritative retry lineage. Attempts are allocated atomically from
+// persisted parent/previous relationships, never from clientRequestId string matching.
+model PerformanceDailyRetryAttempt {
+  id                String    @id @default(cuid()) @db.NVarChar(200)
+  companyId         String    @db.NVarChar(1000)
+  branchId          String    @db.NVarChar(1000)
+  parentRunId       String    @db.NVarChar(200)
+  previousRunId     String    @db.NVarChar(200)
+  runId             String    @unique(map: "performance_daily_retry_attempts_runId_uq") @db.NVarChar(200)
+  attemptNumber     Int
+  requestKeyHash    String    @unique(map: "performance_daily_retry_attempts_requestKeyHash_uq") @db.NVarChar(128)
+  clientRequestId   String    @db.NVarChar(300)
+  status            String    @default("ALLOCATED") @db.NVarChar(30)
+  metadataJson      String?   @db.NVarChar(4000)
+  createdAt         DateTime  @default(now()) @db.DateTime2
+  completedAt       DateTime? @db.DateTime2
+
+  @@unique([parentRunId, attemptNumber], map: "p4_retry_lineage_uq")
+  @@unique([companyId, branchId, clientRequestId], map: "p4_retry_client_request_uq")
+  @@index([companyId, branchId, parentRunId], map: "p4_retry_scope_ix")
+  @@map("performance_daily_retry_attempts")
+}
+
+// P4-FINAL-03: durable per-employee outcomes support selective retry of failed work only.
+model PerformanceDailyEmployeeOutcome {
+  id                  String   @id @default(cuid()) @db.NVarChar(200)
+  runId               String   @db.NVarChar(200)
+  companyId           String   @db.NVarChar(1000)
+  branchId            String   @db.NVarChar(1000)
+  operationalPersonId String   @db.NVarChar(1000)
+  dateKey             String   @db.NVarChar(10)
+  status              String   @db.NVarChar(30)
+  errorCode           String?  @db.NVarChar(100)
+  resultId            String?  @db.NVarChar(200)
+  retryable           Boolean  @default(false)
+  attempts            Int      @default(1)
+  createdAt           DateTime @default(now()) @db.DateTime2
+
+  @@unique([runId, operationalPersonId, dateKey], map: "p4_employee_outcome_uq")
+  @@index([companyId, branchId, runId, status], map: "p4_employee_outcome_scope_ix")
+  @@map("performance_daily_employee_outcomes")
+}
+
+// P4-FINAL-04: durable closure decision for every branch/day, including fail-closed failures.
+model PerformanceSchedulerDecision {
+  id              String   @id @default(cuid()) @db.NVarChar(200)
+  companyId       String   @db.NVarChar(1000)
+  branchId        String   @db.NVarChar(1000)
+  dateKey         String   @db.NVarChar(10)
+  decision        String   @db.NVarChar(50)
+  reason          String?  @db.NVarChar(200)
+  ownerInstanceId String?  @db.NVarChar(200)
+  snapshotAt      DateTime? @db.DateTime2
+  createdAt       DateTime @default(now()) @db.DateTime2
+
+  @@index([companyId, branchId, dateKey], map: "p4_scheduler_decision_ix")
+  @@map("performance_scheduler_decisions")
 }

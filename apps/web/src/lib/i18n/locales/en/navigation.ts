@@ -129,6 +129,8 @@ const navigation: Pick<LocaleTranslations, 'navigation' | 'f9' | 'workspace' | '
         performanceCoverage: 'Employee Coverage',
         performanceKpiCoverage: 'KPI Data Quality',
         performanceScoring: 'Performance Scoring',
+  performanceDaily: 'Daily Performance',
+  performanceCalculationRuns: 'Calculation Runs',
         operationsReport: 'Cross-domain Operations',
         maintenanceReports: 'Maintenance Reports',
         inventoryReports: 'Inventory Reports',

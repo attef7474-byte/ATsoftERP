@@ -1046,6 +1046,32 @@ const messages: Record<string, { ar: string; en: string }> = {
   'overhead.amountInvalid': { ar: 'أدخل مبلغاً موجباً بدقة لا تتجاوز أربع منازل عشرية؛ استخدم نصاً للأرقام الكبيرة', en: 'Enter a positive amount with at most four decimal places; use decimal text for large amounts' },
   'overhead.currencyMismatch': { ar: 'عملة القيد لا تطابق العملة التشغيلية للشركة', en: 'The entry currency does not match the company operational currency' },
   'overhead.concurrencyConflict': { ar: 'تعارض العملية مع تحديث متزامن؛ يرجى إعادة المحاولة', en: 'The operation conflicts with a concurrent update; please retry' },
+
+  // Performance Phase 4 daily engine and scoring error keys.
+  'performance.targetNotFound': { ar: 'لم يتم العثور على مستهدف مؤشر الأداء.', en: 'Performance KPI target not found' },
+  'performance.weightNotFound': { ar: 'لم يتم العثور على وزن مؤشر الأداء.', en: 'Performance KPI weight not found' },
+  'performance.ruleNotFound': { ar: 'لم يتم العثور على قاعدة تقييم الأداء.', en: 'Performance scoring rule not found' },
+  'performance.profileNotFound': { ar: 'لم يتم العثور على ملف أداء الموظف.', en: 'Performance profile not found' },
+  'performance.mappingNotFound': { ar: 'لم يتم العثور على ربط ملف الأداء.', en: 'Performance profile mapping not found' },
+  'performance.kpiNotFound': { ar: 'لم يتم العثور على تعريف مؤشر الأداء.', en: 'KPI definition not found' },
+  'performance.kpiEligibilityNotFound': { ar: 'لم يتم العثور على قابلية مؤشر الأداء.', en: 'KPI eligibility not found' },
+  'performance.invalidBusinessTimezone': { ar: 'المنطقة الزمنية للتشغيل غير صالحة.', en: 'Invalid business timezone' },
+  'performance.businessTimezoneLookupFailed': { ar: 'تعذّر تحديد المنطقة الزمنية للتشغيل.', en: 'Unable to resolve business timezone' },
+  'performance.concurrentCalculation': { ar: 'يوجد حساب أداء آخر قيد التنفيذ لهذا النطاق.', en: 'Another performance calculation is running for this scope' },
+  'performance.dailyResultNotFound': { ar: 'لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.', en: 'Daily performance result not found in active context' },
+  'performance.calculationRunNotFound': { ar: 'لم يتم العثور على تشغيل الحساب في السياق النشط.', en: 'Calculation run not found in active context' },
+  'performance.runNotFoundInContext': { ar: 'لم يتم العثور على تشغيل الحساب في السياق النشط.', en: 'Calculation run not found in active context' },
+  'performance.schedulerDisabled': { ar: 'المجدول اليومي غير مُفعّل في هذه البيئة.', en: 'Daily scheduler is not enabled in this environment' },
+  'performance.archivedContextBlocked': { ar: 'لا يمكن بدء حساب جديد في سياق مؤرشف.', en: 'New calculations are blocked in an archived context' },
+  'performance.reservedClientRequestId': { ar: 'معرّف الطلب يستخدم بادئة داخلية محجوزة.', en: 'clientRequestId uses a reserved internal prefix' },
+  'performance.backfillRangeTooLarge': { ar: 'نطاق الإعادة التاريخية يتجاوز الحد المسموح.', en: 'Backfill date range exceeds the allowed limit' },
+  'performance.batchTooLarge': { ar: 'عدد الموظفين المطلوبين يتجاوز الحد المسموح للتشغيل.', en: 'Requested employee count exceeds the run limit' },
+  'performance.retryRunRequired': { ar: 'معرّف التشغيل السابق مطلوب لإعادة المحاولة.', en: 'Prior run ID is required for a retry' },
+  'performance.retryNotAllowed': { ar: 'إعادة المحاولة غير مسموحة لهذا التشغيل.', en: 'Retry is not allowed for this run' },
+  'performance.retryRequiresLatestAttempt': { ar: 'يجب أن تتم إعادة المحاولة من أحدث محاولة في السلسلة.', en: 'Retry must start from the latest attempt in the lineage' },
+  'performance.conflictingRequestIdentity': { ar: 'معرّف الطلب مستخدم بالفعل بحمولة مختلفة.', en: 'clientRequestId was already used with a different payload' },
+  'performance.runOwnershipLost': { ar: 'تم فقدان ملكية التشغيل قبل الإنهاء؛ تم منع عامل قديم من الكتابة.', en: 'Run ownership was lost before finalization; a stale worker was prevented from writing' },
+  'performance.contextNotFound': { ar: 'لم يتم العثور على سياق أداء الموظف في النطاق النشط.', en: 'Employee performance context not found in active context' },
 };
 
 export function getApiMessage(key: string, locale: string, params?: Record<string, string>): string {

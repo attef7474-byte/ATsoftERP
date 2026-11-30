@@ -19,6 +19,12 @@ import { PerformanceKpiCoverageService } from './kpi-coverage/performance-kpi-co
 import { PerformanceKpiCoverageController } from './kpi-coverage/performance-kpi-coverage.controller';
 import { PerformanceScoringService } from './scoring/performance-scoring.service';
 import { PerformanceScoringController } from './scoring/performance-scoring.controller';
+import { PerformanceDailyController } from './daily/performance-daily.controller';
+import { PerformanceDailyReadService } from './daily/performance-daily-read.service';
+import { PerformanceDailyCommandService } from './daily/performance-daily-command.service';
+import { EmployeeDailyPerformanceCalculator } from './daily/employee-performance-daily-calculator.service';
+import { DailyPerformanceBatchService } from './daily/daily-performance-batch.service';
+import { PerformanceDailySchedulerService } from './daily/performance-daily-scheduler.service';
 
 @Module({
   imports: [AuditModule, ProductionAnalyticsModule],
@@ -32,6 +38,7 @@ import { PerformanceScoringController } from './scoring/performance-scoring.cont
     PerformanceKpisController,
     PerformanceKpiEligibilityController,
     PerformanceScoringController,
+    PerformanceDailyController,
   ],
   providers: [
     PerformanceProfilesService,
@@ -43,6 +50,11 @@ import { PerformanceScoringController } from './scoring/performance-scoring.cont
     PerformanceKpiPreviewService,
     PerformanceKpiCoverageService,
     PerformanceScoringService,
+    EmployeeDailyPerformanceCalculator,
+    DailyPerformanceBatchService,
+    PerformanceDailyCommandService,
+    PerformanceDailyReadService,
+    PerformanceDailySchedulerService,
   ],
   exports: [PerformanceContextService, PerformanceKpiPreviewService, PerformanceScoringService],
 })

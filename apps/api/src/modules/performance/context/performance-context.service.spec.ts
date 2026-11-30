@@ -30,13 +30,21 @@ describe('PerformanceContextService', () => {
     supervisorAssignments: [],
   };
 
-  it('returns 404 when person has no current assignment in active context (tenant isolation)', async () => {
+  it('returns 404 when person has no historical assignment in active context (tenant isolation)', async () => {
     prisma.operationalPerson.findFirst.mockResolvedValue(person);
     prisma.operationalPersonAssignment.findMany.mockResolvedValue([]); // no assignment in ctx
     await expect(service.resolve('op1', ctxA, '2026-06-01T00:00:00.000Z')).rejects.toBeInstanceOf(NotFoundException);
-    expect(prisma.operationalPersonAssignment.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ personnelId: 'op1', companyId: 'c1', branchId: 'b1', deletedAt: null, status: 'ACTIVE' }),
-    }));
+    const args = prisma.operationalPersonAssignment.findMany.mock.calls[0][0];
+    expect(args.where).toMatchObject({ personnelId: 'op1', companyId: 'c1', branchId: 'b1', deletedAt: null });
+    expect(args.where.status).toBeUndefined(); // historical authority is effective-dated, not current ACTIVE status
+  });
+
+  it('retains ACTIVE status filtering for current-context resolution', async () => {
+    prisma.operationalPerson.findFirst.mockResolvedValue(person);
+    prisma.operationalPersonAssignment.findMany.mockResolvedValue([]);
+    await expect(service.resolve('op1', ctxA)).rejects.toBeInstanceOf(NotFoundException);
+    const args = prisma.operationalPersonAssignment.findMany.mock.calls[0][0];
+    expect(args.where).toMatchObject({ personnelId: 'op1', companyId: 'c1', branchId: 'b1', deletedAt: null, status: 'ACTIVE' });
   });
 
   it('resolves profile by JOB_TITLE first, then maintenance role, then operational category', async () => {
