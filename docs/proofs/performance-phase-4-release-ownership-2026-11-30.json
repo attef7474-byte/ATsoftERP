@@ -52,14 +52,14 @@
                              "P4_FINAL_03_EXACT_RETRY_LINEAGE":  "PASS",
                              "P4_FINAL_04_CLOSED_DAY_FAIL_CLOSED":  "PASS",
                              "INTEGRATED_REGRESSION":  "PASS",
-                             "PRODUCTION_RELEASE":  "NOT_STARTED",
-                             "PRODUCTION_READ_ONLY_PROOF":  "NOT_STARTED",
+                             "PRODUCTION_RELEASE":  "PASS",
+                             "PRODUCTION_READ_ONLY_PROOF":  "BLOCKED",
                              "FORMAL_CLOSEOUT":  "NOT_STARTED"
                          },
     "ownershipRelinquished":  false,
     "relinquishedAtUtc":  null,
     "nextOwner":  null,
-    "lastUpdatedUtc":  "2026-11-30T21:48:58.2143982Z",
+    "lastUpdatedUtc":  "2026-11-30T22:12:26.9651085Z",
     "integratedRelease":  {
                               "branch":  "integration/performance-daily-phase4-20261130030716",
                               "evidenceCommit":  "0cc17b6364a3c3506228ee7787f65ce1529d8938",
@@ -111,5 +111,82 @@
                          "SCHEMA_PARITY":  [
                                                "docs/proofs/performance-phase-4-gate-evidence-2026-12-01/schema-parity-evidence.json"
                                            ]
-                     }
+                     },
+    "productionRelease":  {
+                              "releaseDirectory":  "C:\\ATsoftERP\\App\\perf-phase4-8d9008a1",
+                              "deployedCommit":  "8d9008a115f57c244d8feb69a88fef5ed4fa1c8d",
+                              "deployedSourceTree":  "fdc6f949c67b2ddd2652f05fc00e1bfa1e6e3bda",
+                              "webBuildId":  "6lHR3J8V7X-fwdn7fQwWP",
+                              "assembledAtUtc":  "2026-11-30T22:06:58Z",
+                              "baselineRelease":  "opcap-0f3b9aee",
+                              "backup":  "C:\\ATsoftERP\\Backups\\ATsoftERP_DB_pre_perf_phase4_20261201_005145.bak",
+                              "backupSha256":  "95A583B4C7A1944AD20DA1263D8D66BC8F7EB5C6C546E4343ECE44C3FE8A3228",
+                              "backupCopyOnly":  true,
+                              "backupChecksum":  true,
+                              "backupCompression":  false,
+                              "backupVerifyOnly":  "VALID",
+                              "migrationsApplied":  [
+                                                        "20261125120000_add_performance_daily_engine_phase4",
+                                                        "20261129130000_harden_performance_daily_phase4_audit_fixes"
+                                                    ],
+                              "migrationChecksumsMatchReleaseFiles":  true,
+                              "appliedMigrationRows":  109,
+                              "unfinishedMigrationRows":  0,
+                              "failedAttemptSchemaChanges":  0,
+                              "failedAttemptRecovery":  "prisma migrate resolve --rolled-back 20261125120000_add_performance_daily_engine_phase4",
+                              "privilegedMigrationPrincipal":  "Windows integrated security (database owner); runtime login unchanged (db_datareader/db_datawriter)",
+                              "schemaIdenticalToIntegrated":  true,
+                              "snapshotIsolationState":  "ON",
+                              "readCommittedSnapshotOn":  false,
+                              "compatibilityLevel":  130,
+                              "seedPermissions":  {
+                                                      "before":  860,
+                                                      "after":  914,
+                                                      "removed":  0,
+                                                      "performanceBefore":  10,
+                                                      "performanceAfter":  41
+                                                  },
+                              "seedRoleGrants":  {
+                                                     "before":  1357,
+                                                     "after":  1421,
+                                                     "removed":  0,
+                                                     "added":  64,
+                                                     "addedSuperAdmin":  64
+                                                 },
+                              "seedSequences":  {
+                                                    "before":  73,
+                                                    "after":  73,
+                                                    "diff":  0
+                                                },
+                              "usersCompaniesBranchesUnchanged":  true,
+                              "phase4TablesEmpty":  true,
+                              "auditRowsCreated":  0,
+                              "schedulerEnabled":  false,
+                              "schedulerFlagInServiceEnv":  false,
+                              "schedulerFlagInDotEnv":  false,
+                              "apiHealthStatus":  200,
+                              "apiHealthSeconds":  4,
+                              "webStatus":  200,
+                              "webSeconds":  2,
+                              "productionWebRoutesServingIntegratedBuildId":  8,
+                              "smokeUnauthenticatedPerformanceRoutes":  "401 on all Phase 4 routes",
+                              "rollbackTarget":  "C:\\ATsoftERP\\App\\opcap-0f3b9aee",
+                              "evidence":  "docs/proofs/performance-phase-4-production-release-2026-12-01.md"
+                          },
+    "productionReadOnlyProof":  {
+                                    "status":  "BLOCKED",
+                                    "reason":  "No browser tooling in this session; release rules prohibit credential, cookie or token extraction. The authenticated read-only walkthrough must be performed by the coordinator in the existing ERP Edge session at https://DELL with DevTools visible.",
+                                    "requiresCoordinatorBrowserSession":  true,
+                                    "readOnly":  true,
+                                    "requiredChecks":  [
+                                                           "EN/LTR: /admin/performance/daily list, filters, row detail, KPI and evidence panels",
+                                                           "AR/RTL: same screens render right-to-left with translated labels",
+                                                           "EN/LTR + AR/RTL: /admin/performance/calculation-runs list and run detail",
+                                                           "EN/LTR + AR/RTL: /admin/performance/kpis KPI library",
+                                                           "DevTools Network: all /api/v1/performance/* calls are GET and return 200; zero POST/PATCH/PUT/DELETE",
+                                                           "Scheduler disabled: POST /api/v1/performance/calculate/scheduled returns 403 performance.schedulerDisabled",
+                                                           "Optional: user without performance-result:read receives 403 auth.insufficientPermissions"
+                                                       ],
+                                    "checklist":  "docs/proofs/performance-phase-4-production-release-2026-12-01.md section 11"
+                                }
 }
