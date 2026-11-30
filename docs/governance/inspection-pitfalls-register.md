@@ -400,3 +400,12 @@ Applied during P4-FINAL-02 final evidence finalization: P78-P101 where relevant.
 | P104 | A Node inspector memory proof initially returned HTTP 404 because the API route omitted the `/performance` controller segment; a false failure could be misread as a bounded-memory result. | Assert the exact HTTP 201 response and `status='COMPLETED'` before accepting heap/RSS samples; keep the inspector token out of evidence files. | ACTIVE CHECK — corrected proof reached 201 with 235 samples |
 
 Applied in the corrective audit: P05, P12, P16, P17, P20, P26, P52-P77, P78-P104 where relevant. No Production writes, migration, scheduler activation, Phase 5 work, or shared-branch push occurred.
+
+## Performance Phase 4 integration merge resolution traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P105 | The shared register had duplicate IDs when OPCAP `P59-P72` and Performance `P59-P88` met in the integration merge. | Preserve the already-published OPCAP IDs verbatim and remap every numeric Performance ID `P57-P88` into the free `P73-P104` range, including all cross-references and applied-check prose; verify zero duplicate IDs and zero conflict markers before staging. | ACTIVE CHECK — resolved in integration merge |
+| P106 | Removing Prisma conflict markers alone concatenated `OperationalCaptureReading` and `PerformanceCalculationRun`, producing P1012 duplicate-field, duplicate-`@map`, and invalid-model errors. | Reconstruct the merged schema from both parents: keep the full OPCAP model tail with its closing brace, then append the complete Phase 4 model block. Run `prisma format`, `prisma validate`, and `prisma generate` on the exact integrated tree before any build or test. | ACTIVE CHECK — fixed; integrated Prisma format/validate/generate PASS |
+
+Applied during integration resolution: P05, P12, P16, P31, P42, P46, P105 and P106. No production writes, migration, deployment, scheduler activation, or Phase 5 work occurred.
