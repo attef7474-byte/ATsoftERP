@@ -4,7 +4,7 @@
 
 The feature starts from `f37958520ec0f3ccbcf2aec3266c188b851c8195` on `origin/main`. The independent worktree uses branch `feat/production-operational-data-capture`. The separate Employee Performance worktree and branch were inspected for coordination and excluded from the implementation. No source files, processes, credentials, generated clients or databases owned by that effort were changed.
 
-Production release requires coordination acknowledged by the authorized release coordinator or by both agents. The existing production API and Web service paths were observed under `C:\ATsoftERP\App\perf-phase3-1a5df8fc`. This feature was verified using separate loopback services. Merge, production migration, production seed, exact-SHA deployment and post-deployment certification are separate release gates.
+Production release was executed under direct coordinator authority after the implementation was verified on isolated loopback services. The exact validated main commit was deployed to `C:\ATsoftERP\App\opcap-0f3b9aee`; the earlier `perf-phase3-1a5df8fc` path was the pre-cutover runtime. Merge, migration, seed, deployment, authentication, browser proof, final reconciliation and ownership handover are certified in the post-deployment sections below.
 
 ## SQL Server and data preservation
 
@@ -70,20 +70,62 @@ See `.tmp/opcap-proof/release-candidate-proof.log`. These measurements describe 
 - Route checker found 1,276 matches and zero mismatches. It returned its existing three malformed and three unresolved inventory call sites. Log `.tmp/opcap-proof/route-contract-resumed.log`.
 - Applied standing checks for scoped selectors, pagination, SQL aggregates, native routes, same-origin API, env-only credentials, linked tenant predicates, archived context and semantic HTTP assertions. Applied PERSONNEL-P78-02 to the browser fixture's shell reads and PERSONNEL-P10-04 to verify line endings of newly tracked files. Added P59–P66 for SQL index settings, foreign-key widths, audit-column width, Express backup options, locale registration, A4 layout, F9 event ordering and repeated label IDs.
 
-## Production status
+## Production status (final)
 
 | Gate | Expected | Observed | Status |
 | --- | --- | --- | --- |
-| Parallel isolation | Feature work confined to its own branch and proof runtime | Employee Performance Phase 4 worktree remained on its original SHA. Production services continued running from the existing Performance Phase 3 runtime | PASS |
-| Release ownership | Recognized exclusive window before main integration or production changes | Acknowledgment by both agents or the authorized coordinator was unavailable | BLOCKED |
-| Latest main integration and combined checks | Merge into refreshed main and validate the merged tree | Origin/main was inspected. Feature work remained isolated pending the release window | NOT_VERIFIED |
-| Production backup and migration | Verified cutover backup and exact additive migration recorded once | The isolated proof backup and migration were completed. Production catalog inspection showed zero capture tables and zero capture-ledger entries | NOT_VERIFIED |
-| Exact-SHA deployment and runtime health | Healthy deployed API, Web, DB and proxy on validated merged main | Existing API and Web services were running. The capture feature was verified on the isolated runtime | NOT_VERIFIED |
-| Authenticated production API and browser | Live role, scoping, bilingual UI and reconciliation against existing data | Authenticated feature evidence was obtained on the isolated clone | NOT_VERIFIED |
+| Parallel isolation and protected work | OPCAP work remains isolated from personnel and Performance work | Integration branch `release/opcap-20261129024955` at `0f3b9aee976aa31c1e85b57e28e82b1f97cf0190`; protected main worktree stayed on `fix/personnel-maintenance-integrity-r1` with unrelated personnel edits unchanged; no Performance Phase 4 migration or scheduler change | PASS |
+| Release ownership | Direct exclusive authority before production mutation | Direct coordinator authorization recorded with SHA-256 `A250CA34210E53217C74C040F71E39E0B304FE1557A023934D400BD7324047F0`; Phase 4 migration and production scheduler explicitly not authorized | PASS |
+| Latest main integration and push | Exact candidate pushed normally to origin/main | `MAIN_BEFORE=f37958520ec0f3ccbcf2aec3266c188b851c8195`, `MAIN_CURRENT=0f3b9aee976aa31c1e85b57e28e82b1f97cf0190`, `MAIN_PUSH=PASS`, independent remote SHA verification PASS | PASS |
+| Backup and migration | Verified cutover backup and additive migration once | Backup `C:\ATsoftERP\Backups\opcap-pre-migration-0f3b9aee-20261130-014055.bak`, 101171200 bytes, SHA-256 `C26747C1BF4925E8E29A4B9026267BE422D74D477A62A77BC917AB04C9EFF703`, COPY_ONLY/CHECKSUM, `RESTORE VERIFYONLY WITH CHECKSUM=PASS`; migration `20261126120000_add_production_operational_data_capture` once, SHA-256 `6856b6f869b9c7ac5661f91e75b1de8a69d0d70ac0619eb9131f4933b708b957`, 13 tables, 49 foreign keys, one filtered current-revision index; Phase 4 migration absent | PASS |
+| Exact deployment and runtime health | Deployed validated tree and healthy services | Runtime `C:\ATsoftERP\App\opcap-0f3b9aee`, commit/tree/build exact, 11 payload hashes matched, `BUILD_ID=Db9hfgHVlkRqSQf4Ilhs9`; API/Web/Caddy/MSSQL Running; NSSM paths point to the opcap runtime; `/api/v1/health 200`, `/login 200`, all four capture pages 200, anonymous capture APIs 401, served build manifest 200 | PASS |
+| Authenticated production API | Real role-bearing session through the existing ERP Edge window | Visible DevTools Network on `/admin/dashboard`: `auth/me 200`, `auth/permissions 200`, `auth/contexts 200`, `auth/context/validate 201`, `auth/contexts/archived 200`; no cookies, tokens, headers, passwords or credential storage inspected | PASS |
+| Authenticated production browser | EN/LTR and AR/RTL on all four capture routes | UI Automation on the existing authorized Edge window; console expression returned `dir=ltr/lang=en` and `dir=rtl/lang=ar` for entry, records, templates and reports; screenshots and network/console text retained in `.tmp/opcap-post-deploy-proof/` | PASS |
+| Data integrity after proof | No synthetic operational data and unchanged protected data | All 13 capture tables remain 0 rows; `audit_logs` 5769 with max `2026-11-29 22:12:23.9210000`; protected fingerprint 178 lines expected, 178 actual, 0 diff; 22 capture permissions and 22 grants; capture sequence currentNumber 0 | PASS |
+| Performance boundary | No Phase 4 mutation or scheduling | Existing `/admin/performance/scoring` page loaded EN/LTR with 3 performance API requests; no save or evaluation action; SQL Agent jobs matching performance/opcap/capture = 0; no enabled ATsoft Phase 4 scheduler task | PASS |
+
+### Post-deployment network and UI evidence
+
+The post-deployment proof used the existing authorized ERP Edge window (handle `395196`) and visible DevTools UI. No browser was restarted, no credential store was opened, and no cookie, token, password, or Authorization header was read. The console expression was:
+
+`({dir: document.documentElement.dir || document.body.dir || 'unset', lang: document.documentElement.lang, bodyDirection: getComputedStyle(document.body).direction, title: document.title})`
+
+| Locale | Route | Filter | Observed requests | Result |
+| --- | --- | --- | --- | --- |
+| EN | `/admin/production/operational-entry` | `operational-capture` | `0 / 40 requests` | no capture API call on load; `ltr`/`en` |
+| EN | `/admin/production/operational-records` | `operational-capture` | `2 / 42 requests` | `records?page=1 200`, `templates?limit=100 200`; `ltr`/`en` |
+| EN | `/admin/production/operational-templates` | `operational-capture` | `1 / 41 requests` | `templates?page=1 200`; `ltr`/`en` |
+| EN | `/admin/production/operational-reports` | `operational-capture` | `1 / 41 requests` | `reports?kind=summary 200`; `ltr`/`en` |
+| AR | `/admin/production/operational-entry` | `operational-capture` | `0 / 40 requests` | no capture API call on load; `rtl`/`ar` |
+| AR | `/admin/production/operational-records` | `operational-capture` | `2 / 42 requests` | `records?page=1 200`, `templates?limit=100 200`; `rtl`/`ar` |
+| AR | `/admin/production/operational-templates` | `operational-capture` | `1 / 41 requests` | `templates?page=1 200`; `rtl`/`ar` |
+| AR | `/admin/production/operational-reports` | `operational-capture` | `1 / 41 requests` | `reports?kind=summary 200`; `rtl`/`ar` |
+
+Reference lookup proof: in EN `operational-entry`, the `Operational category` F9 control was opened. The Network filter `references` showed two `references?page=1&limit=10&kind=categories` responses, both 200. No form was submitted and no record was created.
+
+Console proof: all ten captures reported `0 messages in console`, `No errors`, `No warnings`, `No info` and `No verbose`. The DevTools Issues drawer on `operational-records` showed 8 page errors, all grouped as `Incorrect use of <label for=FORM_ELEMENT>`. They are retained as a separate accessibility finding and are not JavaScript, hydration or chunk failures.
+
+Performance compatibility: `/admin/performance/scoring` loaded in EN/LTR with `3 / 40 requests`: `targets?page=1&limit=20 200`, `kpis?page=1&limit=200 200`, `profiles?page=1&limit=200 200`. No configuration was saved, no evaluation was generated, and no Phase 4 migration or scheduler was enabled.
+
+### Final reconciliation after browser proof
+
+| Check | Observed result |
+| --- | --- |
+| OPCAP tables | 13 tables, every row count 0 |
+| Audit log | 5769 rows, max `createdAt=2026-11-29 22:12:23.9210000`; no new write during proof |
+| Protected fingerprint | expected 178 lines, actual 178 lines, diff 0 |
+| Permissions and grants | 22 OPCAP definitions, 22 SUPER_ADMIN grants, 0 unauthorized grants |
+| Numbering | `PRODUCTION_OPERATIONAL_CAPTURE` currentNumber 0 |
+| Phase 4 migration | 0 rows for `20261125120000%` in `_prisma_migrations` |
+| SQL Agent and Windows scheduler | 0 matching SQL Agent jobs; only pre-existing ATsoft backup/log-rotation tasks Ready; no Phase 4 scheduler enabled |
+
+The route-contract baseline remains unchanged: `MALFORMED=3`, `UNRESOLVED=3`, `MISMATCHES=0`. These are pre-existing inventory call sites, not OPCAP regressions.
+
+Final status: `PRODUCTION OPERATIONAL DATA CAPTURE - SINGLE PHASE CLOSED - COMPLETE`.
 
 ## Owned resources and release evidence
 
-On 2026-11-29, the two owned proof databases and their single owned backup were removed after verification. Zero proof listeners, zero temporary SQL logins and zero owned backups remained. The production database still existed and both existing services reported Running. The receipt is in `.tmp/opcap-proof/cleanup.log`. The browser screenshots, PDFs and test logs are retained outside Git.
+The pre-release proof databases and their single owned backup were removed after verification in November 2026. The authorized production backup remains at `C:\ATsoftERP\Backups\opcap-pre-migration-0f3b9aee-20261130-014055.bak`. Durable post-deployment browser, network and Console artifacts are retained outside Git at `C:\Users\attef\AppData\Local\Temp\opencode\ATsofterp-opcap-integration-20261129024955\.tmp\opcap-post-deploy-proof\`. OPCAP-owned scratch helper files in the protected main worktree were removed after the documentation push. No OPCAP process, listener, database, scheduler, Phase 4 migration or Performance worktree was created or changed for closure. Ownership was relinquished to Employee Performance Phase 4 after the final reconciliation; the release window is closed. The documentation-only commit is pushed to `origin/main`; the deployed implementation SHA remains `0f3b9aee976aa31c1e85b57e28e82b1f97cf0190` and is not changed by documentation commits.
 
 ## References
 
