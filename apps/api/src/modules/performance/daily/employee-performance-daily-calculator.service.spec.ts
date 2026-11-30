@@ -234,6 +234,84 @@ describe('EmployeeDailyPerformanceCalculator', () => {
     expect(retryHeader.supersedesId).toBe('d1');
   });
 
+  it('P4-FINAL-04 preserves a valid current result when explicit recalculation hits a structured source ERROR', async () => {
+    const failed: any = completeSimulation();
+    failed.sourceErrors = [{ kpiId: 'k1', code: 'PROD_GOOD_OUTPUT', message: 'adapter exploded' }];
+    const existing = { id: 'valid-1', revision: 3, sourceFingerprint: 'prior-fingerprint', status: 'CALCULATED' };
+    const { service, prisma, tx } = setup(failed, existing);
+    const outcome = await service.calculateWithinTransaction(tx, {
+      ...baseInput, recalculate: true, recalculationReason: 'LATE_SOURCE_DATA',
+    });
+    expect(outcome).toMatchObject({ outcome: 'ERROR', resultId: 'valid-1', revision: 3, status: 'ERROR' });
+    expect(prisma.employeePerformanceDailyResult.update).not.toHaveBeenCalled();
+    expect(prisma.employeePerformanceDailyResult.create).not.toHaveBeenCalled();
+    expect(prisma.employeePerformanceDailyKpiResult.create).not.toHaveBeenCalled();
+    expect(prisma.employeePerformanceEvidenceReference.createMany).not.toHaveBeenCalled();
+    expect(prisma.performanceEvidenceStagingBatch.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'ABORTED' }),
+    }));
+    const upsert = prisma.performanceDailyEmployeeOutcome.upsert.mock.calls[0][0];
+    expect(upsert.create).toMatchObject({ status: 'ERROR', errorCode: 'SOURCE_ADAPTER_FAILURE', resultId: 'valid-1', retryable: true });
+    expect(upsert.update).toMatchObject({ status: 'ERROR', errorCode: 'SOURCE_ADAPTER_FAILURE', resultId: 'valid-1', retryable: true });
+  });
+
+  it('preserves a valid current result when the source adapter throws', async () => {
+    const existing = { id: 'valid-2', revision: 2, sourceFingerprint: 'prior-fingerprint', status: 'CALCULATED' };
+    const { service, prisma, scoring, tx } = setup(completeSimulation(), existing);
+    scoring.simulate.mockRejectedValueOnce(new Error('adapter exploded'));
+    await expect(service.calculateWithinTransaction(tx, { ...baseInput, recalculate: true })).rejects.toThrow('adapter exploded');
+    expect(prisma.employeePerformanceDailyResult.update).not.toHaveBeenCalled();
+    expect(prisma.employeePerformanceDailyResult.create).not.toHaveBeenCalled();
+    expect(prisma.performanceDailyEmployeeOutcome.upsert).not.toHaveBeenCalled();
+    expect(prisma.performanceEvidenceStagingBatch.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'ABORTED' }),
+    }));
+  });
+
+  it('preserves a valid current result when staged evidence count reconciliation fails after batches', async () => {
+    const sim: any = completeSimulation();
+    const existing = { id: 'valid-3', revision: 4, sourceFingerprint: 'prior-fingerprint', status: 'CALCULATED' };
+    const { service, prisma, scoring, tx } = setup(sim, existing);
+    scoring.simulate.mockImplementation(async (dto: any) => {
+      await dto.evidenceSink.push(sim.kpis[0].evidence, { kpiCode: 'PROD_GOOD_OUTPUT' });
+      await dto.evidenceSink.push([{ ...sim.kpis[0].evidence[0], sourceId: 'extra' }], { kpiCode: 'PROD_GOOD_OUTPUT' });
+      return sim;
+    });
+    await expect(service.calculateWithinTransaction(tx, { ...baseInput, recalculate: true })).rejects.toMatchObject({
+      code: 'EVIDENCE_COUNT_MISMATCH',
+    });
+    expect(prisma.employeePerformanceDailyResult.update).not.toHaveBeenCalled();
+    expect(prisma.employeePerformanceDailyResult.create).not.toHaveBeenCalled();
+    expect(prisma.performanceDailyEmployeeOutcome.upsert).not.toHaveBeenCalled();
+    const committed = prisma.performanceEvidenceStagingBatch.updateMany.mock.calls.filter((call: any[]) => call[0]?.data?.status === 'COMMITTED');
+    expect(committed).toHaveLength(0);
+  });
+
+  it('does not commit staged evidence when persistence fails after batches', async () => {
+    const existing = { id: 'valid-4', revision: 5, sourceFingerprint: 'prior-fingerprint', status: 'CALCULATED' };
+    const { service, prisma, tx } = setup(completeSimulation(), existing);
+    const failure: any = new Error('evidence write failed');
+    failure.code = 'EVIDENCE_PERSIST_FAILED';
+    prisma.employeePerformanceEvidenceReference.createMany.mockRejectedValueOnce(failure);
+    await expect(service.calculateWithinTransaction(tx, { ...baseInput, recalculate: true })).rejects.toMatchObject({
+      code: 'EVIDENCE_PERSIST_FAILED',
+    });
+    const committed = prisma.performanceEvidenceStagingBatch.updateMany.mock.calls.filter((call: any[]) => call[0]?.data?.status === 'COMMITTED');
+    expect(committed).toHaveLength(0);
+  });
+
+  it('fails closed when run ownership is lost before publication', async () => {
+    const existing = { id: 'valid-5', revision: 6, sourceFingerprint: 'prior-fingerprint', status: 'CALCULATED' };
+    const { service, prisma, tx } = setup(completeSimulation(), existing);
+    prisma.performanceCalculationRun.findFirst.mockResolvedValueOnce(null);
+    await expect(service.calculateWithinTransaction(tx, {
+      ...baseInput, recalculate: true, claimToken: 'stale-claim',
+    })).rejects.toMatchObject({ code: 'RUN_OWNERSHIP_LOST' });
+    expect(prisma.employeePerformanceDailyResult.update).not.toHaveBeenCalled();
+    expect(prisma.employeePerformanceDailyResult.create).not.toHaveBeenCalled();
+    expect(prisma.performanceDailyEmployeeOutcome.upsert).not.toHaveBeenCalled();
+  });
+
   it('is idempotent for identical reruns and requires explicit recalculation on changed source', async () => {
     const sim: any = completeSimulation();
     const first = setup(sim);

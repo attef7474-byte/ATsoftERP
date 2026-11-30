@@ -76,6 +76,30 @@ describe('PerformanceDailySchedulerService', () => {
     expect(release).toHaveBeenCalledWith('tick:MANUAL:done');
   });
 
+  it('schedules automatic startup and periodic interval ticks only when enabled', () => {
+    jest.useFakeTimers();
+    try {
+      const disabledTick = jest.spyOn(service as any, 'tick').mockResolvedValue({ status: 'DISABLED' });
+      service.onModuleInit();
+      expect(jest.getTimerCount()).toBe(0);
+      expect(disabledTick).not.toHaveBeenCalled();
+
+      enable();
+      const enabledService = new PerformanceDailySchedulerService(prisma, batch);
+      const enabledTick = jest.spyOn(enabledService as any, 'tick').mockResolvedValue({ status: 'DISABLED' });
+      enabledService.onModuleInit();
+      expect(jest.getTimerCount()).toBe(1);
+      jest.advanceTimersByTime(30_000);
+      expect(enabledTick).toHaveBeenCalledWith('STARTUP');
+      expect(jest.getTimerCount()).toBe(1);
+      jest.advanceTimersByTime(15 * 60 * 1000);
+      expect(enabledTick).toHaveBeenCalledWith('INTERVAL');
+      enabledService.onModuleDestroy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('stops on lock loss mid-tick and never runs a branch', async () => {
     enable();
     jest.spyOn(service as any, 'acquireLock').mockResolvedValue(true);

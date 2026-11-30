@@ -380,9 +380,24 @@ export class EmployeeDailyPerformanceCalculator {
     });
   }
 
+  /** Fences every durable write in the persistence transaction against stale run ownership. */
+  private async assertRunOwnershipWithinTransaction(tx: Prisma.TransactionClient, input: DailyCalculationInput): Promise<void> {
+    if (!input.claimToken) return;
+    const owner = await tx.performanceCalculationRun.findFirst({
+      where: { id: input.runId, companyId: input.ctx.companyId, branchId: input.ctx.branchId, status: 'RUNNING', claimToken: input.claimToken },
+      select: { id: true },
+    });
+    if (!owner) {
+      const err: any = new Error('RUN_OWNERSHIP_LOST');
+      err.code = 'RUN_OWNERSHIP_LOST';
+      throw err;
+    }
+  }
+
   /** Header + KPI snapshots + evidence are persisted atomically. Old revisions are never deleted or mutated. */
   async persistWithinTransaction(tx: Prisma.TransactionClient, input: DailyCalculationInput, prepared: PreparedDailyCalculation): Promise<DailyCalculationOutcome> {
     const { businessTimezone, window, mapped, stagingKey, expectedEvidenceCount, truncatedKpiCodes } = prepared;
+    await this.assertRunOwnershipWithinTransaction(tx, input);
     const identityHash = dailyIdentityHash(input.ctx, input.operationalPersonId, window.dateKey);
     const lifecycleAt = await this.dbNow(tx);
 
@@ -425,6 +440,28 @@ export class EmployeeDailyPerformanceCalculator {
     });
     const retryAfterError = existing?.status === 'ERROR';
     const fingerprint = mapped.fingerprint;
+    // P4-FINAL-04 / FAILED_RECALCULATION_PRESERVES_CURRENT: a technical ERROR is an
+    // execution failure, not a new daily fact. It must never supersede a valid current
+    // result, even when the failure fingerprint differs or recalculation was explicit.
+    if (mapped.status === 'ERROR' && existing && existing.status !== 'ERROR') {
+      await this.abortStagingWithinTransaction(tx, stagingKey);
+      await this.upsertEmployeeOutcomeWithinTransaction(
+        tx,
+        input,
+        window.dateKey,
+        'ERROR',
+        text(mapped.statusReason || mapped.errorDetail || 'SOURCE_ADAPTER_FAILURE', 100),
+        existing.id,
+      );
+      return {
+        outcome: 'ERROR',
+        resultId: existing.id,
+        revision: existing.revision,
+        status: 'ERROR',
+        sourceFingerprint: fingerprint,
+        error: mapped.errorDetail,
+      };
+    }
     if (existing && existing.sourceFingerprint === fingerprint) {
       await this.abortStagingWithinTransaction(tx, stagingKey);
       await this.upsertEmployeeOutcomeWithinTransaction(tx, input, window.dateKey, 'UNCHANGED', null, existing.id);
@@ -434,18 +471,6 @@ export class EmployeeDailyPerformanceCalculator {
       await this.abortStagingWithinTransaction(tx, stagingKey);
       await this.upsertEmployeeOutcomeWithinTransaction(tx, input, window.dateKey, 'SOURCE_CHANGED', null, existing.id);
       return { outcome: 'SOURCE_CHANGED_REQUIRES_RECALCULATION', resultId: existing.id, revision: existing.revision, status: 'SOURCE_CHANGED', sourceFingerprint: fingerprint };
-    }
-    // Transactional ownership/fencing: stale workers must never persist after ownership transfer/loss.
-    if (input.claimToken) {
-      const owner = await tx.performanceCalculationRun.findFirst({
-        where: { id: input.runId, companyId: input.ctx.companyId, branchId: input.ctx.branchId, status: 'RUNNING', claimToken: input.claimToken },
-        select: { id: true },
-      });
-      if (!owner) {
-        const err: any = new Error('RUN_OWNERSHIP_LOST');
-        err.code = 'RUN_OWNERSHIP_LOST';
-        throw err;
-      }
     }
     if (existing) {
       await tx.employeePerformanceDailyResult.update({
