@@ -1,0 +1,32 @@
+﻿{
+    "generatedAt":  "2026-11-30T21:47:24.2391016Z",
+    "integratedDatabase":  "ATsoftERP_P4INTEG_20261130063840",
+    "productionDatabase":  "ATsoftERP_DB",
+    "featureDatabase":  "ATsoftERP_P4HARDEN_FINAL_20261130_0135",
+    "integratedSha256":  "8197467A70329F0F0F25D0081A804FB208D6C9544D0677F0AE99B77BC3E3FE39",
+    "productionSha256":  "D4E571176B7FA6D65C3E86ED14D60F3B844F975841AB5F1EFE9DEF281D2ECFE1",
+    "featureSha256":  "2BC4DC93EC220CDD8E1E97CF5C09EEC8FD9E070993EC8C522B62D3EA1CD6C75B",
+    "integratedObjectLines":  6638,
+    "productionObjectLines":  6365,
+    "featureObjectLines":  6330,
+    "productionVsIntegrated":  {
+                                   "addedInIntegrated":  273,
+                                   "removedInIntegrated":  0,
+                                   "addedNonPhase4Objects":  0,
+                                   "addedNonPhase4Sample":  [
+
+                                                            ],
+                                   "removedSample":  [
+
+                                                     ],
+                                   "isExactPhase4Only":  true
+                               },
+    "featureVsIntegrated":  {
+                                "addedInIntegrated":  308,
+                                "removedInIntegrated":  0,
+                                "addedNonPhase4Objects":  308
+                            },
+    "snapshotIsolationIntegrated":  "ATsoftERP_P4INTEG_20261130063840|1|ON|0|1|0",
+    "snapshotIsolationProduction":  "ATsoftERP_DB|0|OFF|0|1|0",
+    "snapshotIsolationFeature":  "ATsoftERP_P4HARDEN_FINAL_20261130_0135|1|ON|0|1|0"
+}

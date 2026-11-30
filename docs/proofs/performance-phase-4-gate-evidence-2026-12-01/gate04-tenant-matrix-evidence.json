@@ -1,0 +1,161 @@
+﻿{
+    "generatedAt":  "2026-11-30T21:43:18.4347028Z",
+    "db":  "ATsoftERP_P4HARDEN_FINAL_20261130_0135",
+    "api":  "http://localhost:4460/api/v1",
+    "ids":  {
+                "resultA":  "cmx3sj9r200071s9573vrt4so",
+                "resultB":  "cmx2in38x004iyo95r7rntzxm",
+                "dateA":  "2026-11-19",
+                "dateB":  "2026-11-29",
+                "dbRowsA":  "35",
+                "dbRowsB":  "9"
+            },
+    "A_ownRead":  {
+                      "http":  200,
+                      "messageKey":  null,
+                      "body":  "{\"id\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"branchId\":\"cmrvaph4100019g95kisacppa\",\"operationalPersonId\":\"cmv5vr7gs000icc95x5zirrqp\",\"performanceDate\":\"2026-11-19T00:00:00.000Z\",\"evaluationContextKey\":\"DAILY\",\"identityHash\":\"62f5be0985d1f008e1524dcb3fc9207258e8007f2ee7f02cc13df01d8a9d7a18\",\"revision\":2,\"isCurrent\":true,\"status\":\"CALCULATED\",\"statusReason\":null,\"configurationCoverageStatus\":\"READY_FOR_SCORING\",\"performanceProfileId\":\"cmx2fjug20000v8950id6v39c\",\"performanceProfileCodeSnapshot\":\"P4HF_1795992479\",\"performanceProfileNameSnapshot\":\"P4 hardened final 1795992479\",\"assignmentSnapshot\":null,\"supervisorNameSnapshot\":null,\"supervisorCodeSnapshot\":null,\"calculationRunId\":\"cmx3sj8ci00031s95uihzswbs\",\"engineVersion\":\"PERF-DAILY-1.0.0\",\"calculationVersion\":\"PERF-DAILY-1\",\"weightedScore\":\"93\",\"completenessPercent\":\"100\",\"requiredKpiCount\":0,\"calculatedKpiCount\":3,\"missingKpiCount\":0,\"informationalKpiCount\":0,\"totalEvidenceCount\":6,\"exclusionCount\":0,\"calculatedAt\":\"2026-11-30T21:39:14.036Z\",\"calculatedByType\":\"RECALCULATION\",\"calculatedByUserId\":\"cmv7a14z2000ago95fh1ra5pl\",\"businessTimezone\":\"UTC\",\"sourceWindowStart\":\"2026-11-19T00:00:00.000Z\",\"sourceWindowEnd\":\"2026-11-20T00:00:00.000Z\",\"sourceFingerprint\":\"e3b241c842885e6f6ebb3e1af5b9becb86c49b228c5561e04792df41b37d7808\",\"snapshotAt\":\"2026-11-30T21:39:13.067Z\",\"recalculationReason\":\"DATA_CORRECTION\",\"supersedesId\":\"cmx2lhr9p83egx095wn2m2d3c\",\"createdAt\":\"2026-11-30T21:39:14.078Z\",\"updatedAt\":\"2026-11-30T21:39:14.078Z\",\"operationalPerson\":{\"id\":\"cmv5vr7gs000icc95x5zirrqp\",\"code\":\"EMP-0000006\",\"name\":\"اركان حميد الحكيمي\",\"category\":\"MAINTENANCE\"}}"
+                  },
+    "B_ownRead":  {
+                      "http":  200,
+                      "messageKey":  null,
+                      "body":  "{\"id\":\"cmx2in38x004iyo95r7rntzxm\",\"companyId\":\"cmum3jqh8001mf495zaankx05\",\"branchId\":\"cmum5dwmo0000ro95qq4day18\",\"operationalPersonId\":\"cms0se09l000mds953usq9a5f\",\"performanceDate\":\"2026-11-29T00:00:00.000Z\",\"evaluationContextKey\":\"DAILY\",\"identityHash\":\"f7f57c29bb6ed0c7307daf7c5cbbf60a4164f06483a7b094b09465bb193ebf76\",\"revision\":1,\"isCurrent\":true,\"status\":\"INCOMPLETE\",\"statusReason\":\"NO_PROFILE\",\"configurationCoverageStatus\":\"NO_PROFILE\",\"performanceProfileId\":null,\"performanceProfileCodeSnapshot\":null,\"performanceProfileNameSnapshot\":null,\"assignmentSnapshot\":null,\"supervisorNameSnapshot\":null,\"supervisorCodeSnapshot\":null,\"calculationRunId\":\"cmx2in36z004hyo95oxoq1c6i\",\"engineVersion\":\"PERF-DAILY-1.0.0\",\"calculationVersion\":\"PERF-DAILY-1\",\"weightedScore\":null,\"completenessPercent\":\"0\",\"requiredKpiCount\":0,\"calculatedKpiCount\":0,\"missingKpiCount\":0,\"informationalKpiCount\":0,\"totalEvidenceCount\":0,\"exclusionCount\":0,\"calculatedAt\":\"2026-11-30T00:14:29.926Z\",\"calculatedByType\":\"SCHEDULED\",\"calculatedByUserId\":null,\"businessTimezone\":\"UTC\",\"sourceWindowStart\":\"2026-11-29T00:00:00.000Z\",\"sourceWindowEnd\":\"2026-11-30T00:00:00.000Z\",\"sourceFingerprint\":\"78770a5ae919eb0e0497445310ff9e2184e13ebbc2d50137b6f619afdc6dc2ef\",\"snapshotAt\":\"2026-11-30T00:14:29.898Z\",\"recalculationReason\":null,\"supersedesId\":null,\"createdAt\":\"2026-11-30T00:14:29.937Z\",\"updatedAt\":\"2026-11-30T00:14:29.937Z\",\"operationalPerson\":{\"id\":\"cms0se09l000mds953usq9a5f\",\"code\":\"MP-000006\",\"name\":\"Debug Dup 584721662\",\"category\":\"MAINTENANCE\"}}"
+                  },
+    "A_readB":  {
+                    "http":  404,
+                    "messageKey":  "performance.dailyResultNotFound",
+                    "body":  "{\"success\":false,\"statusCode\":404,\"message\":[\"لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.\"],\"timestamp\":\"2026-11-30T21:43:18.756Z\",\"requestId\":\"689a99cb-6817-44fa-83fd-8c1f1283ffc3\",\"messageKey\":\"performance.dailyResultNotFound\"}"
+                },
+    "B_readA":  {
+                    "http":  404,
+                    "messageKey":  "performance.dailyResultNotFound",
+                    "body":  "{\"success\":false,\"statusCode\":404,\"message\":[\"لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.\"],\"timestamp\":\"2026-11-30T21:43:18.808Z\",\"requestId\":\"9c4f6dc4-6152-4bcd-b22e-317452d3aa8f\",\"messageKey\":\"performance.dailyResultNotFound\"}"
+                },
+    "A_kpisB":  {
+                    "http":  404,
+                    "messageKey":  "performance.dailyResultNotFound",
+                    "body":  "{\"success\":false,\"statusCode\":404,\"message\":[\"لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.\"],\"timestamp\":\"2026-11-30T21:43:18.857Z\",\"requestId\":\"2608011a-eb69-4f0f-b863-2904f8af27aa\",\"messageKey\":\"performance.dailyResultNotFound\"}"
+                },
+    "A_evidenceB":  {
+                        "http":  404,
+                        "messageKey":  "performance.dailyResultNotFound",
+                        "body":  "{\"success\":false,\"statusCode\":404,\"message\":[\"لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.\"],\"timestamp\":\"2026-11-30T21:43:18.906Z\",\"requestId\":\"6ba6e391-bb0e-425a-b9c7-19875869f496\",\"messageKey\":\"performance.dailyResultNotFound\"}"
+                    },
+    "B_recalcA":  {
+                      "http":  404,
+                      "messageKey":  "performance.dailyResultNotFound",
+                      "body":  "{\"success\":false,\"statusCode\":404,\"message\":[\"لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.\"],\"timestamp\":\"2026-11-30T21:43:18.952Z\",\"requestId\":\"77da6562-b1b9-4713-9671-dd510cbde39c\",\"messageKey\":\"performance.dailyResultNotFound\"}"
+                  },
+    "A_recalcB":  {
+                      "http":  404,
+                      "messageKey":  "performance.dailyResultNotFound",
+                      "body":  "{\"success\":false,\"statusCode\":404,\"message\":[\"لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.\"],\"timestamp\":\"2026-11-30T21:43:18.995Z\",\"requestId\":\"84a4bf7a-ebe3-4808-b64f-fa5105b43d2f\",\"messageKey\":\"performance.dailyResultNotFound\"}"
+                  },
+    "A_list":  {
+                   "http":  200,
+                   "messageKey":  null,
+                   "body":  "{\"data\":[{\"id\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"branchId\":\"cmrvaph4100019g95kisacppa\",\"operationalPersonId\":\"cmv5vr7gs000icc95x5zirrqp\",\"performanceDate\":\"2026-11-19T00:00:00.000Z\",\"status\":\"CALCULATED\",\"statusReason\":null,\"configurationCoverageStatus\":\"READY_FOR_SCORING\",\"revision\":2,\"performanceProfileId\":\"cmx2fjug20000v8950id6v39c\",\"performanceProfileCodeSnapshot\":\"P4HF_1795992479\",\"performanceProfileNameSnapshot\":\"P4 hardened final 1795992479\",\"assignmentSnapshot\":null,\"supervisorNameSnapshot\":null,\"supervisorCodeSnapshot\":null,\"weightedScore\":\"93\",\"completenessPercent\":\"100\",\"requiredKpiCount\":0,\"calculatedKpiCount\":3,\"missingKpiCount\":0,\"informationalKpiCount\":0,\"totalEvidenceCount\":6,\"exclusionCount\":0,\"calculatedAt\":\"2026-11-30T21:39:14.036Z\",\"calculatedByType\":\"RECALCULATION\",\"engineVersion\":\"PERF-DAILY-1.0.0\",\"calculationVersion\":\"PERF-DAILY-1\",\"sourceFingerprint\":\"e3b241c842885e6f6ebb3e1af5b9becb86c49b228c5561e04792df41b37d7808\",\"recalculationReason\":\"DATA_CORRECTION\",\"operationalPerson\":{\"id\":\"cmv5vr7gs000icc95x5zirrqp\",\"code\":\"EMP-0000006\",\"name\":\"اركان حميد الحكيمي\"}}],\"meta\":{\"page\":1,\"limit\":200,\"total\":1,\"totalPages\":1}}"
+               },
+    "B_list":  {
+                   "http":  200,
+                   "messageKey":  null,
+                   "body":  "{\"data\":[{\"id\":\"cmx2in38x004iyo95r7rntzxm\",\"companyId\":\"cmum3jqh8001mf495zaankx05\",\"branchId\":\"cmum5dwmo0000ro95qq4day18\",\"operationalPersonId\":\"cms0se09l000mds953usq9a5f\",\"performanceDate\":\"2026-11-29T00:00:00.000Z\",\"status\":\"INCOMPLETE\",\"statusReason\":\"NO_PROFILE\",\"configurationCoverageStatus\":\"NO_PROFILE\",\"revision\":1,\"performanceProfileId\":null,\"performanceProfileCodeSnapshot\":null,\"performanceProfileNameSnapshot\":null,\"assignmentSnapshot\":null,\"supervisorNameSnapshot\":null,\"supervisorCodeSnapshot\":null,\"weightedScore\":null,\"completenessPercent\":\"0\",\"requiredKpiCount\":0,\"calculatedKpiCount\":0,\"missingKpiCount\":0,\"informationalKpiCount\":0,\"totalEvidenceCount\":0,\"exclusionCount\":0,\"calculatedAt\":\"2026-11-30T00:14:29.926Z\",\"calculatedByType\":\"SCHEDULED\",\"engineVersion\":\"PERF-DAILY-1.0.0\",\"calculationVersion\":\"PERF-DAILY-1\",\"sourceFingerprint\":\"78770a5ae919eb0e0497445310ff9e2184e13ebbc2d50137b6f619afdc6dc2ef\",\"recalculationReason\":null,\"operationalPerson\":{\"id\":\"cms0se09l000mds953usq9a5f\",\"code\":\"MP-000006\",\"name\":\"Debug Dup 584721662\"}}],\"meta\":{\"page\":1,\"limit\":200,\"total\":1,\"totalPages\":1}}"
+               },
+    "A_listBdate":  {
+                        "http":  200,
+                        "messageKey":  null,
+                        "body":  "{\"data\":[],\"meta\":{\"page\":1,\"limit\":200,\"total\":0,\"totalPages\":0}}"
+                    },
+    "A_wrongBranch":  {
+                          "http":  403,
+                          "messageKey":  "operationalContext.invalidRelationship",
+                          "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"علاقة الشركة أو الفرع أو الإدارة أو القسم غير صالحة\"],\"timestamp\":\"2026-11-30T21:43:19.199Z\",\"requestId\":\"91be639f-889d-4890-8847-00ebd8425412\",\"messageKey\":\"operationalContext.invalidRelationship\"}"
+                      },
+    "A_noCompanyHeader":  {
+                              "http":  403,
+                              "messageKey":  "operationalContext.headersRequired",
+                              "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"يجب تحديد الشركة والفرع في سياق العمل النشط\"],\"timestamp\":\"2026-11-30T21:43:19.216Z\",\"requestId\":\"21fb1922-30da-4189-aada-27fc34375b1e\",\"messageKey\":\"operationalContext.headersRequired\"}"
+                          },
+    "N_read":  {
+                   "http":  403,
+                   "messageKey":  "auth.insufficientPermissions",
+                   "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.231Z\",\"requestId\":\"cb639aee-1d46-4bee-8326-559a543085d5\",\"messageKey\":\"auth.insufficientPermissions\"}"
+               },
+    "N_kpis":  {
+                   "http":  403,
+                   "messageKey":  "auth.insufficientPermissions",
+                   "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.241Z\",\"requestId\":\"7e827948-d680-486f-bcd4-b60c99d2371c\",\"messageKey\":\"auth.insufficientPermissions\"}"
+               },
+    "N_evidence":  {
+                       "http":  403,
+                       "messageKey":  "auth.insufficientPermissions",
+                       "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.250Z\",\"requestId\":\"042775b3-5ce9-4045-bd62-c62c3545b495\",\"messageKey\":\"auth.insufficientPermissions\"}"
+                   },
+    "N_runs":  {
+                   "http":  403,
+                   "messageKey":  "auth.insufficientPermissions",
+                   "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.260Z\",\"requestId\":\"81a2eac9-9d41-4ab6-80b8-a900414a80a1\",\"messageKey\":\"auth.insufficientPermissions\"}"
+               },
+    "N_recalc":  {
+                     "http":  403,
+                     "messageKey":  "auth.insufficientPermissions",
+                     "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.269Z\",\"requestId\":\"9723e931-51ec-48d5-ad52-1ed5f29160a8\",\"messageKey\":\"auth.insufficientPermissions\"}"
+                 },
+    "N_calculate":  {
+                        "http":  403,
+                        "messageKey":  "auth.insufficientPermissions",
+                        "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.279Z\",\"requestId\":\"f83eb95e-353a-47e6-b492-b706727916ee\",\"messageKey\":\"auth.insufficientPermissions\"}"
+                    },
+    "N_backfill":  {
+                       "http":  403,
+                       "messageKey":  "auth.insufficientPermissions",
+                       "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.289Z\",\"requestId\":\"69358878-91a1-4bec-8b55-9e8797684f5f\",\"messageKey\":\"auth.insufficientPermissions\"}"
+                   },
+    "N_scheduled":  {
+                        "http":  403,
+                        "messageKey":  "auth.insufficientPermissions",
+                        "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:43:19.299Z\",\"requestId\":\"6ec534a5-65a6-4396-9d4d-9eb94c94d079\",\"messageKey\":\"auth.insufficientPermissions\"}"
+                    },
+    "listPayload":  {
+                        "A_rows":  null,
+                        "B_rows":  null,
+                        "A_rowsForBdate":  0,
+                        "A_distinctCompanies":  [
+                                                    "cmrvaph2200009g95oj1o8m1j"
+                                                ],
+                        "B_distinctCompanies":  [
+                                                    "cmum3jqh8001mf495zaankx05"
+                                                ]
+                    },
+    "afterCountsA":  "35",
+    "afterCountsB":  "9",
+    "crossTenantRunRows":  "0",
+    "checks":  {
+                   "A_OWN_READ_200":  true,
+                   "B_OWN_READ_200":  true,
+                   "A_READ_B_404":  true,
+                   "B_READ_A_404":  true,
+                   "A_KPIS_B_404":  true,
+                   "A_EVIDENCE_B_404":  true,
+                   "B_RECALC_A_404":  true,
+                   "A_RECALC_B_404":  true,
+                   "A_LIST_200":  true,
+                   "B_LIST_200":  true,
+                   "A_LIST_ONLY_COMPANY_A":  true,
+                   "B_LIST_ONLY_COMPANY_B":  true,
+                   "A_LIST_B_DATE_EMPTY":  true,
+                   "A_WRONG_BRANCH_REJECTED":  true,
+                   "MISSING_COMPANY_CONTEXT_REJECTED":  true,
+                   "NOPERM_READ_403":  true,
+                   "NOPERM_KPIS_403":  true,
+                   "NOPERM_EVIDENCE_403":  true,
+                   "NOPERM_RUNS_403":  true,
+                   "NOPERM_RECALC_403":  true,
+                   "NOPERM_CALCULATE_403":  true,
+                   "NOPERM_BACKFILL_403":  true,
+                   "NOPERM_SCHEDULED_403":  true,
+                   "NO_CROSS_TENANT_RUN_ROWS":  true,
+                   "RESULT_COUNTS_UNCHANGED_A":  true,
+                   "RESULT_COUNTS_UNCHANGED_B":  true
+               },
+    "ALL_PASS":  true
+}

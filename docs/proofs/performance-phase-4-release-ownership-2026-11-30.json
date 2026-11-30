@@ -1,60 +1,115 @@
 {
-  "record": "Employee Performance Phase 4 exclusive release ownership and handover",
-  "status": "OPEN",
-  "acquiredAtUtc": "2026-11-30T02:58:20.2883029Z",
-  "acquiredBy": "Employee Performance Phase 4 final corrective verification and release task",
-  "coordinatorAuthorization": "Direct task authority for final corrective integration, Production release, read-only Production proof, and formal closure after all mandatory gates pass",
-  "tokens": {
-    "OPCAP_RELEASE_CLOSED": "YES",
-    "OPCAP_EXCLUSIVE_RELEASE_WINDOW_RELEASED": "YES",
-    "PERFORMANCE_PHASE4_HANDOVER_AUTHORIZED": "YES",
-    "PERFORMANCE_SHARED_INTEGRATION_AUTHORIZED": "YES",
-    "PERFORMANCE_PRODUCTION_RELEASE_CONDITIONALLY_AUTHORIZED": "YES",
-    "PRODUCTION_SCHEDULER_ACTIVATION_AUTHORIZED": "NO",
-    "PERFORMANCE_PHASE_5_AUTHORIZED": "NO"
-  },
-  "priorOwner": {
-    "release": "Production Operational Data Capture",
-    "status": "CLOSED",
-    "ownershipRelinquished": true,
-    "closedAtUtc": "2026-11-30T02:32:56.5087121Z",
-    "deployedImplementationSha": "0f3b9aee976aa31c1e85b57e28e82b1f97cf0190",
-    "deployedSourceTree": "f7539ee5edad41cf5ebd1736fd33e44838f5b3b0",
-    "webBuildId": "Db9hfgHVlkRqSQf4Ilhs9",
-    "approvedMigration": "20261126120000_add_production_operational_data_capture",
-    "backup": "C:\\ATsoftERP\\Backups\\opcap-pre-migration-0f3b9aee-20261130-014055.bak",
-    "backupSha256": "C26747C1BF4925E8E29A4B9026267BE422D74D477A62A77BC917AB04C9EFF703"
-  },
-  "preservedPublishedCommits": [
-    "18484ae745e996ad6ad2bd278ade9f8d1e153667",
-    "a6db879780053d0888080e583e1553881a472176"
-  ],
-  "scope": [
-    "Fix technical ERROR supersession of a valid current daily result",
-    "Complete final corrective audits and proofs",
-    "Integrate the exact validated feature branch into a clean task-owned worktree from latest origin/main",
-    "Apply only authorized Phase 4 migrations to an owned fresh Production clone with canonical prisma migrate deploy",
-    "Deploy the exact integrated source only after every gate passes",
-    "Perform authenticated read-only Production proof using the coordinator-operated ERP Edge session",
-    "Complete the original 80-section closeout and relinquish ownership"
-  ],
-  "prohibitedDuringOwnership": [
-    "Production scheduler activation",
-    "Phase 5 implementation",
-    "Synthetic Production business writes or test calculations",
-    "Credential, cookie, token, or Authorization extraction",
-    "Amend, reset, clean, force-push, or overwrite origin/main",
-    "Modification of protected or other-agent worktrees"
-  ],
-  "currentGateState": {
-    "P4_FINAL_01_BOUNDED_EVIDENCE": "PASS_ISOLATED_PENDING_INTEGRATED_RECHECK",
-    "P4_FINAL_02_SOURCE_CONSISTENCY": "PASS_ISOLATED_PENDING_INTEGRATED_RECHECK",
-    "P4_FINAL_03_EXACT_RETRY_LINEAGE": "PASS_ISOLATED_PENDING_INTEGRATED_RECHECK",
-    "P4_FINAL_04_CLOSED_DAY_FAIL_CLOSED": "FIX_IMPLEMENTED_PENDING_FULL_PROOF",
-    "INTEGRATED_REGRESSION": "NOT_VERIFIED",
-    "PRODUCTION_RELEASE": "NOT_VERIFIED"
-  },
-  "ownershipRelinquished": false,
-  "relinquishedAtUtc": null,
-  "nextOwner": null
+    "record":  "Employee Performance Phase 4 exclusive release ownership and handover",
+    "status":  "OPEN",
+    "acquiredAtUtc":  "2026-11-30T02:58:20.2883029Z",
+    "acquiredBy":  "Employee Performance Phase 4 final corrective verification and release task",
+    "coordinatorAuthorization":  "Direct task authority for final corrective integration, Production release, read-only Production proof, and formal closure after all mandatory gates pass",
+    "tokens":  {
+                   "OPCAP_RELEASE_CLOSED":  "YES",
+                   "OPCAP_EXCLUSIVE_RELEASE_WINDOW_RELEASED":  "YES",
+                   "PERFORMANCE_PHASE4_HANDOVER_AUTHORIZED":  "YES",
+                   "PERFORMANCE_SHARED_INTEGRATION_AUTHORIZED":  "YES",
+                   "PERFORMANCE_PRODUCTION_RELEASE_CONDITIONALLY_AUTHORIZED":  "YES",
+                   "PRODUCTION_SCHEDULER_ACTIVATION_AUTHORIZED":  "NO",
+                   "PERFORMANCE_PHASE_5_AUTHORIZED":  "NO"
+               },
+    "priorOwner":  {
+                       "release":  "Production Operational Data Capture",
+                       "status":  "CLOSED",
+                       "ownershipRelinquished":  true,
+                       "closedAtUtc":  "2026-11-30T02:32:56.5087121Z",
+                       "deployedImplementationSha":  "0f3b9aee976aa31c1e85b57e28e82b1f97cf0190",
+                       "deployedSourceTree":  "f7539ee5edad41cf5ebd1736fd33e44838f5b3b0",
+                       "webBuildId":  "Db9hfgHVlkRqSQf4Ilhs9",
+                       "approvedMigration":  "20261126120000_add_production_operational_data_capture",
+                       "backup":  "C:\\ATsoftERP\\Backups\\opcap-pre-migration-0f3b9aee-20261130-014055.bak",
+                       "backupSha256":  "C26747C1BF4925E8E29A4B9026267BE422D74D477A62A77BC917AB04C9EFF703"
+                   },
+    "preservedPublishedCommits":  [
+                                      "18484ae745e996ad6ad2bd278ade9f8d1e153667",
+                                      "a6db879780053d0888080e583e1553881a472176"
+                                  ],
+    "scope":  [
+                  "Fix technical ERROR supersession of a valid current daily result",
+                  "Complete final corrective audits and proofs",
+                  "Integrate the exact validated feature branch into a clean task-owned worktree from latest origin/main",
+                  "Apply only authorized Phase 4 migrations to an owned fresh Production clone with canonical prisma migrate deploy",
+                  "Deploy the exact integrated source only after every gate passes",
+                  "Perform authenticated read-only Production proof using the coordinator-operated ERP Edge session",
+                  "Complete the original 80-section closeout and relinquish ownership"
+              ],
+    "prohibitedDuringOwnership":  [
+                                      "Production scheduler activation",
+                                      "Phase 5 implementation",
+                                      "Synthetic Production business writes or test calculations",
+                                      "Credential, cookie, token, or Authorization extraction",
+                                      "Amend, reset, clean, force-push, or overwrite origin/main",
+                                      "Modification of protected or other-agent worktrees"
+                                  ],
+    "currentGateState":  {
+                             "P4_FINAL_01_BOUNDED_EVIDENCE":  "PASS",
+                             "P4_FINAL_02_SOURCE_CONSISTENCY":  "PASS",
+                             "P4_FINAL_03_EXACT_RETRY_LINEAGE":  "PASS",
+                             "P4_FINAL_04_CLOSED_DAY_FAIL_CLOSED":  "PASS",
+                             "INTEGRATED_REGRESSION":  "PASS",
+                             "PRODUCTION_RELEASE":  "NOT_STARTED",
+                             "PRODUCTION_READ_ONLY_PROOF":  "NOT_STARTED",
+                             "FORMAL_CLOSEOUT":  "NOT_STARTED"
+                         },
+    "ownershipRelinquished":  false,
+    "relinquishedAtUtc":  null,
+    "nextOwner":  null,
+    "lastUpdatedUtc":  "2026-11-30T21:48:58.2143982Z",
+    "integratedRelease":  {
+                              "branch":  "integration/performance-daily-phase4-20261130030716",
+                              "evidenceCommit":  "0cc17b6364a3c3506228ee7787f65ce1529d8938",
+                              "worktree":  "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\ATsofterp-perf-phase4-integration-20261130030716",
+                              "baseMainCommit":  "f05dce72118c6144d0224fb6c0b09dca1aa76dcc",
+                              "mergeCommit":  "c0a9ab389e74482a438e0be7fb38fc589d64587b",
+                              "featureTip":  "96d0d132135fe1be1d4f760f6b2d9f2065ac427d",
+                              "performanceModuleByteIdentical":  true,
+                              "proofDocument":  "docs/proofs/performance-phase-4-integrated-final-verification-2026-12-01.md",
+                              "cloneDatabase":  "ATsoftERP_P4INTEG_20261130063840",
+                              "cloneBackup":  "C:\\ATsoftERP\\Backups\\ATsoftERP_DB_20261130_020002.bak",
+                              "appliedMigrationRows":  109,
+                              "phase4TablesPresent":  9,
+                              "schemaParityPhase4Only":  true,
+                              "snapshotIsolationRequired":  true,
+                              "snapshotIsolationRationale":  "Authorized corrective migration 20261129130000 enables ALLOW_SNAPSHOT_ISOLATION and fails closed if it cannot; published checksum-locked migration cannot be rewritten. READ_COMMITTED_SNAPSHOT stays OFF; no other global option changed."
+                          },
+    "gateEvidence":  {
+                         "P4_FINAL_01_BOUNDED_EVIDENCE":  [
+                                                              "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\p4-clone\\harden-final-matrix-e201.json",
+                                                              "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\p4-clone\\harden-final-matrix-e5001.json",
+                                                              "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\p4-clone\\harden-final-matrix-e20001.json",
+                                                              "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\p4-clone\\harden-final-matrix-e100000.json",
+                                                              "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\p4-clone\\harden-final-matrix-eover.json",
+                                                              "integration-api-tests-rerun.log",
+                                                              "integration-web-tests.log"
+                                                          ],
+                         "P4_FINAL_02_SOURCE_CONSISTENCY":  [
+                                                                "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\p4-clone\\harden-consistency-evidence.json",
+                                                                "docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-recovery-evidence.json"
+                                                            ],
+                         "P4_FINAL_03_EXACT_RETRY_LINEAGE":  [
+                                                                 "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode\\p4-clone\\harden-retry-lineage-evidence.json",
+                                                                 "docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-tenant-matrix-evidence.json"
+                                                             ],
+                         "P4_FINAL_04_CLOSED_DAY_FAIL_CLOSED":  [
+                                                                    "docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-preservation-evidence.json",
+                                                                    "docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-recovery-evidence.json"
+                                                                ],
+                         "INTEGRATED_REGRESSION":  [
+                                                       "integration-api-tests-rerun.log",
+                                                       "integration-web-tests.log",
+                                                       "integration-typecheck.log",
+                                                       "integration-api-build.log",
+                                                       "integration-web-build.log",
+                                                       "integration-i18n-check.log",
+                                                       "integration-route-contract.log"
+                                                   ],
+                         "SCHEMA_PARITY":  [
+                                               "docs/proofs/performance-phase-4-gate-evidence-2026-12-01/schema-parity-evidence.json"
+                                           ]
+                     }
 }

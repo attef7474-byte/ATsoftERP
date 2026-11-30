@@ -1,4 +1,4 @@
-﻿# Employee Performance Phase 4 - Integrated Final Verification (2026-12-01)
+# Employee Performance Phase 4 - Integrated Final Verification (2026-12-01)
 
 Status: PASS (four mandatory release gates) - Production release and read-only Production proof tracked separately.
 
@@ -49,7 +49,7 @@ git diff 96d0d132135fe1be1d4f760f6b2d9f2065ac427d HEAD -- apps/api/src/modules/p
 | `P4_FINAL_01_BOUNDED_EVIDENCE` | PASS | Bounded evidence matrix `e201/e5001/e20001/e100000/eover` (feature proof under `p4-clone\harden-final-matrix-*.json`); performance module byte-identical in the integrated tree; integrated full suites green; fresh integrated runtime smoke on port 4460 below. |
 | `P4_FINAL_02_SOURCE_CONSISTENCY` | PASS | `p4-clone\harden-consistency-evidence.json` (stored fingerprint equals recomputed source fingerprint, single DB-authoritative `snapshotAt`, zero writer wait); byte-identical module; integrated suites green; integrated `/source-status` smoke below. |
 | `P4_FINAL_03_EXACT_RETRY_LINEAGE` | PASS | `p4-clone\harden-retry-lineage-evidence.json` (exact parent/previous run lineage, per-employee outcomes, tenant ownership); byte-identical module; integrated suites green; integrated runtime checks below. |
-| `P4_FINAL_04_CLOSED_DAY_FAIL_CLOSED` | PASS | `db-clone-proof\gate04\gate04-preservation-evidence.json` (`ALL_PASS=True`) plus `gate04-recovery-evidence.json` (`ALL_PASS=True`) on the integrated API build. |
+| `P4_FINAL_04_CLOSED_DAY_FAIL_CLOSED` | PASS | `docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-preservation-evidence.json` (`ALL_PASS=True`) plus `gate04-recovery-evidence.json` (`ALL_PASS=True`) on the integrated API build. |
 
 ### 3.1 Gate 04 preservation details (integrated build, harden clone)
 
@@ -74,7 +74,7 @@ single current revision. Prior revision rows and their KPI/evidence children wer
 
 ## 4. Integrated tenant and permission runtime matrix
 
-`db-clone-proof\gate04\gate04-tenant-matrix-evidence.json` - `ALL_PASS=True` on the integrated API build:
+`docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-tenant-matrix-evidence.json` - `ALL_PASS=True` on the integrated API build:
 
 - Company A reads its own result: 200; Company B reads its own result: 200;
 - Company A cannot read Company B's result, KPIs, or evidence: 404 `performance.dailyResultNotFound` (and vice versa);
@@ -110,7 +110,7 @@ idempotent with identical counts (register `P110`). All 41 performance permissio
 
 ## 6. Schema parity and snapshot isolation
 
-`db-clone-proof\gate04\schema-parity-evidence.json`:
+`docs/proofs/performance-phase-4-gate-evidence-2026-12-01/schema-parity-evidence.json`:
 
 - Compared canonical schema objects (tables, columns/types/defaults, indexes, foreign keys) between the integrated
   clone and the live Production database `ATsoftERP_DB`.
@@ -169,10 +169,10 @@ Snapshot isolation decision:
 
 | Evidence | Path |
 |---|---|
-| Gate 04 preservation | `db-clone-proof\gate04\gate04-preservation-evidence.json` |
-| Gate 04 recovery | `db-clone-proof\gate04\gate04-recovery-evidence.json` |
-| Tenant/permission matrix | `db-clone-proof\gate04\gate04-tenant-matrix-evidence.json` |
-| Schema parity + snapshot | `db-clone-proof\gate04\schema-parity-evidence.json` |
+| Gate 04 preservation | `docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-preservation-evidence.json` |
+| Gate 04 recovery | `docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-recovery-evidence.json` |
+| Tenant/permission matrix | `docs/proofs/performance-phase-4-gate-evidence-2026-12-01/gate04-tenant-matrix-evidence.json` |
+| Schema parity + snapshot | `docs/proofs/performance-phase-4-gate-evidence-2026-12-01/schema-parity-evidence.json` |
 | Integrated API tests (final) | `integration-api-tests-rerun.log` |
 | Integrated Web tests | `integration-web-tests.log` |
 | Typecheck / builds | `integration-typecheck.log`, `integration-api-build.log`, `integration-web-build.log` |

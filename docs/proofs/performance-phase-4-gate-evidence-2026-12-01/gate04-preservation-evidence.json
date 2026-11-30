@@ -1,0 +1,116 @@
+﻿{
+    "generatedAt":  "2026-11-30T21:40:50.2783567Z",
+    "db":  "ATsoftERP_P4HARDEN_FINAL_20261130_0135",
+    "api":  "http://localhost:4460/api/v1",
+    "person":  "cmv5vr7gs000icc95x5zirrqp",
+    "performanceDate":  "2026-11-19",
+    "resultId":  "cmx3sj9r200071s9573vrt4so",
+    "preResult":  "cmx3sj9r200071s9573vrt4so|2|1|CALCULATED|93.0000|e3b241c842885e6f6ebb3e1af5b9becb86c49b228c5561e04792df41b37d7808|6|2026-11-30 21:39:14.0360000",
+    "preCounts":  {
+                      "resultsForPersonDate":  "2",
+                      "totalResultRows":  "44",
+                      "kpis":  "3",
+                      "evidence":  "6",
+                      "runs":  "93",
+                      "outcomes":  "248"
+                  },
+    "preRead":  {
+                    "http":  200,
+                    "messageKey":  null,
+                    "body":  "{\"id\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"branchId\":\"cmrvaph4100019g95kisacppa\",\"operationalPersonId\":\"cmv5vr7gs000icc95x5zirrqp\",\"performanceDate\":\"2026-11-19T00:00:00.000Z\",\"evaluationContextKey\":\"DAILY\",\"identityHash\":\"62f5be0985d1f008e1524dcb3fc9207258e8007f2ee7f02cc13df01d8a9d7a18\",\"revision\":2,\"isCurrent\":true,\"status\":\"CALCULATED\",\"statusReason\":null,\"configurationCoverageStatus\":\"READY_FOR_SCORING\",\"performanceProfileId\":\"cmx2fjug20000v8950id6v39c\",\"performanceProfileCodeSnapshot\":\"P4HF_1795992479\",\"performanceProfileNameSnapshot\":\"P4 hardened final 1795992479\",\"assignmentSnapshot\":null,\"supervisorNameSnapshot\":null,\"supervisorCodeSnapshot\":null,\"calculationRunId\":\"cmx3sj8ci00031s95uihzswbs\",\"engineVersion\":\"PERF-DAILY-1.0.0\",\"calculationVersion\":\"PERF-DAILY-1\",\"weightedScore\":\"93\",\"completenessPercent\":\"100\",\"requiredKpiCount\":0,\"calculatedKpiCount\":3,\"missingKpiCount\":0,\"informationalKpiCount\":0,\"totalEvidenceCount\":6,\"exclusionCount\":0,\"calculatedAt\":\"2026-11-30T21:39:14.036Z\",\"calculatedByType\":\"RECALCULATION\",\"calculatedByUserId\":\"cmv7a14z2000ago95fh1ra5pl\",\"businessTimezone\":\"UTC\",\"sourceWindowStart\":\"2026-11-19T00:00:00.000Z\",\"sourceWindowEnd\":\"2026-11-20T00:00:00.000Z\",\"sourceFingerprint\":\"e3b241c842885e6f6ebb3e1af5b9becb86c49b228c5561e04792df41b37d7808\",\"snapshotAt\":\"2026-11-30T21:39:13.067Z\",\"recalculationReason\":\"DATA_CORRECTION\",\"supersedesId\":\"cmx2lhr9p83egx095wn2m2d3c\",\"createdAt\":\"2026-11-30T21:39:14.078Z\",\"updatedAt\":\"2026-11-30T21:39:14.078Z\",\"operationalPerson\":{\"id\":\"cmv5vr7gs000icc95x5zirrqp\",\"code\":\"EMP-0000006\",\"name\":\"اركان حميد الحكيمي\",\"category\":\"MAINTENANCE\"}}"
+                },
+    "kpis":  {
+                 "http":  200,
+                 "messageKey":  [
+                                    null,
+                                    null,
+                                    null
+                                ],
+                 "body":  "[{\"id\":\"cmx3sj9t9000c1s95jm3uvli9\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"kpiDefinitionId\":\"cmx2fjuub0004v895g0tzbsdp\",\"kpiCodeSnapshot\":\"MAINT_REPAIR_TIME_AVG\",\"kpiNameSnapshot\":\"Repair Time Avg\",\"kpiNameArSnapshot\":null,\"kpiNameEnSnapshot\":null,\"domainSnapshot\":\"MAINTENANCE_EXECUTION\",\"measurementUnitSnapshot\":\"MINUTES\",\"directionSnapshot\":\"LOWER_IS_BETTER\",\"rawStatus\":\"CALCULABLE\",\"rawValue\":\"60\",\"numerator\":\"120\",\"denominator\":\"2\",\"targetSnapshotJson\":\"{\\\"effectiveFrom\\\":{},\\\"effectiveTo\\\":null,\\\"explanation\\\":\\\"Resolved from PerformanceKpiTarget cmx2fjvpg000gv895kiburqup (PROFILE) revision 1.\\\",\\\"maximumExceptionalValue\\\":null,\\\"minimumAcceptableValue\\\":null,\\\"revision\\\":1,\\\"scopeType\\\":\\\"PROFILE\\\",\\\"sourceCode\\\":null,\\\"sourceId\\\":\\\"cmx2fjvpg000gv895kiburqup\\\",\\\"sourceType\\\":\\\"PERFORMANCE_KPI_TARGET\\\",\\\"targetValue\\\":\\\"45\\\"}\",\"targetResolutionJson\":\"{\\\"effectiveDate\\\":\\\"2026-01-01T00:00:00.000Z\\\",\\\"resolutionReason\\\":\\\"Resolved from PerformanceKpiTarget cmx2fjvpg000gv895kiburqup (PROFILE) revision 1.\\\",\\\"resolvedTarget\\\":\\\"45\\\",\\\"revision\\\":1,\\\"scope\\\":\\\"PROFILE\\\",\\\"sourceRecord\\\":{\\\"code\\\":null,\\\"id\\\":\\\"cmx2fjvpg000gv895kiburqup\\\"},\\\"targetSource\\\":\\\"PERFORMANCE_KPI_TARGET\\\"}\",\"scoringRuleSnapshotJson\":\"{\\\"direction\\\":\\\"LOWER_IS_BETTER\\\",\\\"effectiveFrom\\\":{},\\\"effectiveTo\\\":null,\\\"id\\\":\\\"cmx2fjw5p000mv8954v6nn6rz\\\",\\\"revision\\\":1,\\\"scoringMode\\\":\\\"INVERSE_LINEAR\\\"}\",\"scoringModeSnapshot\":\"INVERSE_LINEAR\",\"ruleRevisionSnapshot\":1,\"weightPercent\":\"35\",\"isRequired\":false,\"isInformational\":false,\"score\":\"80\",\"scoreStatus\":\"CALCULABLE\",\"weightedContribution\":\"28\",\"evidenceCount\":2,\"exclusionCount\":0,\"exclusionReasonsJson\":\"{}\",\"explanation\":\"Lower-is-better: raw=60 best=30 target=60 worst=90 =\u003e score=80.\",\"rawExplanation\":\"2 eligible downtime events attributed by direct execution session. Average repair time = 60 minutes.\",\"rawCalculationVersion\":\"1\",\"versionsJson\":\"{\\\"kpiCalculationVersion\\\":1,\\\"profileRevision\\\":null,\\\"scoringRuleVersion\\\":1,\\\"targetRevision\\\":1,\\\"weightRevision\\\":1}\",\"createdAt\":\"2026-11-30T21:39:14.157Z\"},{\"id\":\"cmx3sj9ty000f1s95uu0qtvcf\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"kpiDefinitionId\":\"cmx2fjuz30006v895x3seidtk\",\"kpiCodeSnapshot\":\"MAINT_REPEAT_FAILURE_RATE\",\"kpiNameSnapshot\":\"Repeat Failure Rate\",\"kpiNameArSnapshot\":null,\"kpiNameEnSnapshot\":null,\"domainSnapshot\":\"MAINTENANCE_RELIABILITY\",\"measurementUnitSnapshot\":\"PERCENT\",\"directionSnapshot\":\"LOWER_IS_BETTER\",\"rawStatus\":\"CALCULABLE\",\"rawValue\":\"0\",\"numerator\":\"0\",\"denominator\":\"2\",\"targetSnapshotJson\":\"{\\\"effectiveFrom\\\":{},\\\"effectiveTo\\\":null,\\\"explanation\\\":\\\"Resolved from PerformanceKpiTarget cmx2fjvub000iv8954vdx3kw9 (PROFILE) revision 1.\\\",\\\"maximumExceptionalValue\\\":null,\\\"minimumAcceptableValue\\\":null,\\\"revision\\\":1,\\\"scopeType\\\":\\\"PROFILE\\\",\\\"sourceCode\\\":null,\\\"sourceId\\\":\\\"cmx2fjvub000iv8954vdx3kw9\\\",\\\"sourceType\\\":\\\"PERFORMANCE_KPI_TARGET\\\",\\\"targetValue\\\":\\\"50\\\"}\",\"targetResolutionJson\":\"{\\\"effectiveDate\\\":\\\"2026-01-01T00:00:00.000Z\\\",\\\"resolutionReason\\\":\\\"Resolved from PerformanceKpiTarget cmx2fjvub000iv8954vdx3kw9 (PROFILE) revision 1.\\\",\\\"resolvedTarget\\\":\\\"50\\\",\\\"revision\\\":1,\\\"scope\\\":\\\"PROFILE\\\",\\\"sourceRecord\\\":{\\\"code\\\":null,\\\"id\\\":\\\"cmx2fjvub000iv8954vdx3kw9\\\"},\\\"targetSource\\\":\\\"PERFORMANCE_KPI_TARGET\\\"}\",\"scoringRuleSnapshotJson\":\"{\\\"direction\\\":\\\"LOWER_IS_BETTER\\\",\\\"effectiveFrom\\\":{},\\\"effectiveTo\\\":null,\\\"id\\\":\\\"cmx2fjwaf000ov895omj0zmbh\\\",\\\"revision\\\":1,\\\"scoringMode\\\":\\\"INVERSE_LINEAR\\\"}\",\"scoringModeSnapshot\":\"INVERSE_LINEAR\",\"ruleRevisionSnapshot\":1,\"weightPercent\":\"25\",\"isRequired\":false,\"isInformational\":false,\"score\":\"100\",\"scoreStatus\":\"CALCULABLE\",\"weightedContribution\":\"25\",\"evidenceCount\":2,\"exclusionCount\":0,\"exclusionReasonsJson\":\"{}\",\"explanation\":\"Lower-is-better: raw=0 best=0 target=20 worst=100 =\u003e score=100.\",\"rawExplanation\":\"0 repeat-failure events out of 2 eligible responsible-asset downtime events. Repeat failure rate = 0%.\",\"rawCalculationVersion\":\"1\",\"versionsJson\":\"{\\\"kpiCalculationVersion\\\":1,\\\"profileRevision\\\":null,\\\"scoringRuleVersion\\\":1,\\\"targetRevision\\\":1,\\\"weightRevision\\\":1}\",\"createdAt\":\"2026-11-30T21:39:14.182Z\"},{\"id\":\"cmx3sj9s100091s95aof5lwfn\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"kpiDefinitionId\":\"cmx2fjunv0002v8955asm174y\",\"kpiCodeSnapshot\":\"MAINT_RESPONSE_TIME_AVG\",\"kpiNameSnapshot\":\"Response Time Avg\",\"kpiNameArSnapshot\":null,\"kpiNameEnSnapshot\":null,\"domainSnapshot\":\"MAINTENANCE_EXECUTION\",\"measurementUnitSnapshot\":\"MINUTES\",\"directionSnapshot\":\"LOWER_IS_BETTER\",\"rawStatus\":\"CALCULABLE\",\"rawValue\":\"6\",\"numerator\":\"12\",\"denominator\":\"2\",\"targetSnapshotJson\":\"{\\\"effectiveFrom\\\":{},\\\"effectiveTo\\\":null,\\\"explanation\\\":\\\"Resolved from PerformanceKpiTarget cmx2fjvjk000ev895ubq6ku58 (PROFILE) revision 1.\\\",\\\"maximumExceptionalValue\\\":null,\\\"minimumAcceptableValue\\\":null,\\\"revision\\\":1,\\\"scopeType\\\":\\\"PROFILE\\\",\\\"sourceCode\\\":null,\\\"sourceId\\\":\\\"cmx2fjvjk000ev895ubq6ku58\\\",\\\"sourceType\\\":\\\"PERFORMANCE_KPI_TARGET\\\",\\\"targetValue\\\":\\\"15\\\"}\",\"targetResolutionJson\":\"{\\\"effectiveDate\\\":\\\"2026-01-01T00:00:00.000Z\\\",\\\"resolutionReason\\\":\\\"Resolved from PerformanceKpiTarget cmx2fjvjk000ev895ubq6ku58 (PROFILE) revision 1.\\\",\\\"resolvedTarget\\\":\\\"15\\\",\\\"revision\\\":1,\\\"scope\\\":\\\"PROFILE\\\",\\\"sourceRecord\\\":{\\\"code\\\":null,\\\"id\\\":\\\"cmx2fjvjk000ev895ubq6ku58\\\"},\\\"targetSource\\\":\\\"PERFORMANCE_KPI_TARGET\\\"}\",\"scoringRuleSnapshotJson\":\"{\\\"direction\\\":\\\"LOWER_IS_BETTER\\\",\\\"effectiveFrom\\\":{},\\\"effectiveTo\\\":null,\\\"id\\\":\\\"cmx2fjw0i000kv895ad8oo32i\\\",\\\"revision\\\":1,\\\"scoringMode\\\":\\\"INVERSE_LINEAR\\\"}\",\"scoringModeSnapshot\":\"INVERSE_LINEAR\",\"ruleRevisionSnapshot\":1,\"weightPercent\":\"40\",\"isRequired\":false,\"isInformational\":false,\"score\":\"100\",\"scoreStatus\":\"CALCULABLE\",\"weightedContribution\":\"40\",\"evidenceCount\":2,\"exclusionCount\":0,\"exclusionReasonsJson\":\"{}\",\"explanation\":\"Lower-is-better: raw=6 best=10 target=20 worst=40 =\u003e score=100.\",\"rawExplanation\":\"2 eligible downtime events attributed by direct execution session. Average response time = 6 minutes.\",\"rawCalculationVersion\":\"1\",\"versionsJson\":\"{\\\"kpiCalculationVersion\\\":1,\\\"profileRevision\\\":null,\\\"scoringRuleVersion\\\":1,\\\"targetRevision\\\":1,\\\"weightRevision\\\":1}\",\"createdAt\":\"2026-11-30T21:39:14.113Z\"}]"
+             },
+    "evidence":  {
+                     "http":  200,
+                     "messageKey":  [
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null
+                                    ],
+                     "body":  "[{\"id\":\"cmx3sj9sr000b1s95gxlnyw0s\",\"dailyKpiResultId\":\"cmx3sj9s100091s95aof5lwfn\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"sourceType\":\"DowntimeLog\",\"sourceId\":\"p4snap19_000002\",\"sourceNumber\":null,\"occurredAt\":\"2026-11-19T00:01:00.000Z\",\"contributionType\":\"RAW_CONTRIBUTION\",\"contributionValueJson\":\"{\\\"rawResponseMinutes\\\":6,\\\"responseMinutes\\\":6,\\\"technicianCount\\\":1}\",\"contextJson\":\"{\\\"executionId\\\":\\\"p4prf_task1\\\",\\\"machine\\\":\\\"MCH-000026\\\",\\\"requestId\\\":null}\",\"createdAt\":\"2026-11-30T21:39:14.139Z\",\"kpiResult\":{\"kpiDefinitionId\":\"cmx2fjunv0002v8955asm174y\",\"kpiCodeSnapshot\":\"MAINT_RESPONSE_TIME_AVG\",\"kpiNameSnapshot\":\"Response Time Avg\"}},{\"id\":\"cmx3sj9sr000a1s9580x48ni4\",\"dailyKpiResultId\":\"cmx3sj9s100091s95aof5lwfn\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"sourceType\":\"DowntimeLog\",\"sourceId\":\"p4snap19_000001\",\"sourceNumber\":null,\"occurredAt\":\"2026-11-19T00:01:00.000Z\",\"contributionType\":\"RAW_CONTRIBUTION\",\"contributionValueJson\":\"{\\\"rawResponseMinutes\\\":6,\\\"responseMinutes\\\":6,\\\"technicianCount\\\":1}\",\"contextJson\":\"{\\\"executionId\\\":\\\"p4prf_task1\\\",\\\"machine\\\":\\\"MCH-000026\\\",\\\"requestId\\\":null}\",\"createdAt\":\"2026-11-30T21:39:14.139Z\",\"kpiResult\":{\"kpiDefinitionId\":\"cmx2fjunv0002v8955asm174y\",\"kpiCodeSnapshot\":\"MAINT_RESPONSE_TIME_AVG\",\"kpiNameSnapshot\":\"Response Time Avg\"}},{\"id\":\"cmx3sj9to000e1s95misetlsb\",\"dailyKpiResultId\":\"cmx3sj9t9000c1s95jm3uvli9\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"sourceType\":\"DowntimeLog\",\"sourceId\":\"p4snap19_000002\",\"sourceNumber\":null,\"occurredAt\":\"2026-11-19T00:01:00.000Z\",\"contributionType\":\"RAW_CONTRIBUTION\",\"contributionValueJson\":\"{\\\"rawRepairMinutes\\\":60,\\\"repairMinutes\\\":60,\\\"technicianCount\\\":1}\",\"contextJson\":\"{\\\"executionId\\\":\\\"p4prf_task1\\\",\\\"machine\\\":\\\"MCH-000026\\\",\\\"requestId\\\":null}\",\"createdAt\":\"2026-11-30T21:39:14.172Z\",\"kpiResult\":{\"kpiDefinitionId\":\"cmx2fjuub0004v895g0tzbsdp\",\"kpiCodeSnapshot\":\"MAINT_REPAIR_TIME_AVG\",\"kpiNameSnapshot\":\"Repair Time Avg\"}},{\"id\":\"cmx3sj9to000d1s95aiw99b3i\",\"dailyKpiResultId\":\"cmx3sj9t9000c1s95jm3uvli9\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"sourceType\":\"DowntimeLog\",\"sourceId\":\"p4snap19_000001\",\"sourceNumber\":null,\"occurredAt\":\"2026-11-19T00:01:00.000Z\",\"contributionType\":\"RAW_CONTRIBUTION\",\"contributionValueJson\":\"{\\\"rawRepairMinutes\\\":60,\\\"repairMinutes\\\":60,\\\"technicianCount\\\":1}\",\"contextJson\":\"{\\\"executionId\\\":\\\"p4prf_task1\\\",\\\"machine\\\":\\\"MCH-000026\\\",\\\"requestId\\\":null}\",\"createdAt\":\"2026-11-30T21:39:14.172Z\",\"kpiResult\":{\"kpiDefinitionId\":\"cmx2fjuub0004v895g0tzbsdp\",\"kpiCodeSnapshot\":\"MAINT_REPAIR_TIME_AVG\",\"kpiNameSnapshot\":\"Repair Time Avg\"}},{\"id\":\"cmx3sj9u9000h1s959fcjbesl\",\"dailyKpiResultId\":\"cmx3sj9ty000f1s95uu0qtvcf\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"sourceType\":\"DowntimeLog\",\"sourceId\":\"p4snap19_000002\",\"sourceNumber\":null,\"occurredAt\":\"2026-11-19T00:01:00.000Z\",\"contributionType\":\"RAW_CONTRIBUTION\",\"contributionValueJson\":\"{\\\"isRepeatFailure\\\":false}\",\"contextJson\":\"{\\\"machineId\\\":\\\"cmupglw1i01lulc953bab25md\\\"}\",\"createdAt\":\"2026-11-30T21:39:14.193Z\",\"kpiResult\":{\"kpiDefinitionId\":\"cmx2fjuz30006v895x3seidtk\",\"kpiCodeSnapshot\":\"MAINT_REPEAT_FAILURE_RATE\",\"kpiNameSnapshot\":\"Repeat Failure Rate\"}},{\"id\":\"cmx3sj9u9000g1s9555chnnys\",\"dailyKpiResultId\":\"cmx3sj9ty000f1s95uu0qtvcf\",\"dailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"sourceType\":\"DowntimeLog\",\"sourceId\":\"p4snap19_000001\",\"sourceNumber\":null,\"occurredAt\":\"2026-11-19T00:01:00.000Z\",\"contributionType\":\"RAW_CONTRIBUTION\",\"contributionValueJson\":\"{\\\"isRepeatFailure\\\":false}\",\"contextJson\":\"{\\\"machineId\\\":\\\"cmupglw1i01lulc953bab25md\\\"}\",\"createdAt\":\"2026-11-30T21:39:14.193Z\",\"kpiResult\":{\"kpiDefinitionId\":\"cmx2fjuz30006v895x3seidtk\",\"kpiCodeSnapshot\":\"MAINT_REPEAT_FAILURE_RATE\",\"kpiNameSnapshot\":\"Repeat Failure Rate\"}}]"
+                 },
+    "schedulerDisabled":  {
+                              "http":  403,
+                              "messageKey":  "performance.schedulerDisabled",
+                              "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"المجدول اليومي غير مُفعّل في هذه البيئة.\"],\"timestamp\":\"2026-11-30T21:40:51.347Z\",\"requestId\":\"10b6539d-e508-4647-bd57-527d4596d287\",\"messageKey\":\"performance.schedulerDisabled\"}"
+                          },
+    "noPermRead":  {
+                       "http":  403,
+                       "messageKey":  "auth.insufficientPermissions",
+                       "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"صلاحيات غير كافية\"],\"timestamp\":\"2026-11-30T21:40:51.368Z\",\"requestId\":\"cbbdeadc-319b-4c95-8397-a60220c7af72\",\"messageKey\":\"auth.insufficientPermissions\"}"
+                   },
+    "crossTenantRead":  {
+                            "http":  404,
+                            "messageKey":  "performance.dailyResultNotFound",
+                            "body":  "{\"success\":false,\"statusCode\":404,\"message\":[\"لم يتم العثور على نتيجة الأداء اليومي في السياق النشط.\"],\"timestamp\":\"2026-11-30T21:40:51.443Z\",\"requestId\":\"1be925f4-33bf-4d3f-8b04-d631a517e82a\",\"messageKey\":\"performance.dailyResultNotFound\"}"
+                        },
+    "spoofedContext":  {
+                           "http":  403,
+                           "messageKey":  "operationalContext.notAllowed",
+                           "body":  "{\"success\":false,\"statusCode\":403,\"message\":[\"سياق العمل المحدد غير مسموح لهذا المستخدم\"],\"timestamp\":\"2026-11-30T21:40:51.485Z\",\"requestId\":\"2b3f70f2-0f7d-4ea7-9d48-a0387a0d8d25\",\"messageKey\":\"operationalContext.notAllowed\"}"
+                       },
+    "sourceAdapterFaultInjected":  true,
+    "recalc":  {
+                   "http":  201,
+                   "messageKey":  null,
+                   "body":  "{\"id\":\"cmx3sld5s000j1s95yjy7wzfx\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"branchId\":\"cmrvaph4100019g95kisacppa\",\"requestKeyHash\":\"1562c0f8a1606aad1291026a6e06e343c0dfc20491cb1b544cdc67caf2c37c81\",\"clientRequestId\":\"p4-final04-preserve-20261201-2\",\"clientRequestHash\":\"24f53047c0446d7c849dbb612bedbbd252741ae08b7480fe1362087cc913f6bb\",\"periodType\":\"DAILY\",\"performanceDate\":\"2026-11-19T00:00:00.000Z\",\"dateFrom\":\"2026-11-19T00:00:00.000Z\",\"dateTo\":\"2026-11-20T00:00:00.000Z\",\"businessTimezone\":\"UTC\",\"status\":\"COMPLETED_WITH_ERRORS\",\"triggerType\":\"RECALCULATION\",\"triggeredByUserId\":\"cmv7a14z2000ago95fh1ra5pl\",\"engineVersion\":\"PERF-DAILY-1.0.0\",\"startedAt\":\"2026-11-30T21:40:51.791Z\",\"completedAt\":\"2026-11-30T21:40:52.089Z\",\"ownerInstanceId\":\"DELL:1360\",\"claimToken\":\"1e2d597c-574f-4fa6-a49e-44855bacaccc\",\"heartbeatAt\":\"2026-11-30T21:40:52.089Z\",\"recoveredAt\":null,\"recoveryReason\":null,\"eligibleEmployees\":1,\"calculated\":0,\"incomplete\":0,\"notApplicable\":0,\"failed\":1,\"unchanged\":0,\"sourceChanged\":0,\"errorSummary\":null,\"metadataJson\":\"{\\\"operationalPersonId\\\":\\\"cmv5vr7gs000icc95x5zirrqp\\\",\\\"departmentId\\\":null,\\\"performanceProfileId\\\":null,\\\"clientRequestId\\\":\\\"p4-final04-preserve-20261201-2\\\",\\\"reason\\\":\\\"DATA_CORRECTION\\\",\\\"requestedDailyResultId\\\":\\\"cmx3sj9r200071s9573vrt4so\\\",\\\"requestedRevision\\\":2,\\\"requestedRevisionWasStale\\\":false,\\\"businessTimezone\\\":\\\"UTC\\\",\\\"finalizedAt\\\":\\\"2026-11-30T21:40:52.089Z\\\",\\\"partialRecovery\\\":{\\\"required\\\":true,\\\"failed\\\":1,\\\"incomplete\\\":0,\\\"sourceChanged\\\":0,\\\"retryRequired\\\":true,\\\"failedEmployeeDateKeys\\\":[]}}\",\"createdAt\":\"2026-11-30T21:40:51.808Z\",\"updatedAt\":\"2026-11-30T21:40:52.090Z\",\"idempotent\":false,\"errors\":[],\"requestedDailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"requestedRevision\":2,\"requestedRevisionWasStale\":false,\"resolvedToCurrentLogicalIdentity\":true}"
+               },
+    "tableRestored":  "1",
+    "postResult":  "cmx3sj9r200071s9573vrt4so|2|1|CALCULATED|93.0000|e3b241c842885e6f6ebb3e1af5b9becb86c49b228c5561e04792df41b37d7808|6|2026-11-30 21:39:14.0360000",
+    "postCounts":  {
+                       "resultsForPersonDate":  "2",
+                       "totalResultRows":  "44",
+                       "kpis":  "3",
+                       "evidence":  "6",
+                       "runs":  "94",
+                       "outcomes":  "249"
+                   },
+    "newRun":  "cmx3sld5s000j1s95yjy7wzfx|COMPLETED_WITH_ERRORS|0|1|0|0",
+    "newOutcome":  "ERROR|SOURCE_ADAPTER_FAILURE|cmx3sj9r200071s9573vrt4so|1|1|2026-11-19",
+    "stagingForFailedRun":  null,
+    "outcomeRowsForFailedRun":  "1",
+    "checks":  {
+                   "TABLE_RESTORED":  true,
+                   "RECALC_HTTP_201":  true,
+                   "RUN_STATUS_COMPLETED_WITH_ERRORS":  true,
+                   "RUN_FAILED_ONE":  true,
+                   "RUN_CALCULATED_ZERO":  true,
+                   "RUN_SOURCE_CHANGED_ZERO":  true,
+                   "EXACTLY_ONE_OUTCOME_RECORDED":  true,
+                   "OUTCOME_IS_ERROR":  true,
+                   "OUTCOME_ERROR_CODE_SOURCE_ADAPTER_FAILURE":  true,
+                   "OUTCOME_BOUND_TO_UNCHANGED_RESULT":  true,
+                   "OUTCOME_RETRYABLE":  true,
+                   "RESULT_ROW_IDENTICAL":  true,
+                   "RESULT_REVISION_UNCHANGED":  true,
+                   "RESULT_STATUS_CALCULATED_UNCHANGED":  true,
+                   "RESULT_SCORE_UNCHANGED":  true,
+                   "RESULT_FINGERPRINT_UNCHANGED":  true,
+                   "RESULT_EVIDENCE_COUNT_UNCHANGED":  true,
+                   "NO_NEW_RESULT_ROW":  true,
+                   "NO_NEW_RESULT_FOR_PERSON_DATE":  true,
+                   "KPI_ROWS_UNCHANGED":  true,
+                   "EVIDENCE_ROWS_UNCHANGED":  true,
+                   "NEW_RUN_ROW_PRESENT":  true,
+                   "NO_COMMITTED_STAGING_FOR_FAILED_RUN":  true,
+                   "SCHEDULER_DISABLED_403":  true,
+                   "NOPERM_403":  true,
+                   "CROSS_TENANT_404":  true,
+                   "SPOOFED_CONTEXT_403":  true,
+                   "READ_200":  true,
+                   "KPIS_200":  true,
+                   "EVIDENCE_200":  true
+               },
+    "ALL_PASS":  true
+}

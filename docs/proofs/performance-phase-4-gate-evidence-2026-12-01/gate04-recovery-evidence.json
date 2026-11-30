@@ -1,0 +1,73 @@
+﻿{
+    "generatedAt":  "2026-11-30T21:42:01.6926685Z",
+    "db":  "ATsoftERP_P4HARDEN_FINAL_20261130_0135",
+    "api":  "http://localhost:4460/api/v1",
+    "recoveryFromResultId":  "cmx3sj9r200071s9573vrt4so",
+    "preResult":  "cmx3sj9r200071s9573vrt4so|2|1|CALCULATED|93.0000|e3b241c842885e6f6ebb3e1af5b9becb86c49b228c5561e04792df41b37d7808|6|2026-11-30 21:39:14.0360000",
+    "preState":  {
+                     "revisions":  [
+                                       "1|0|SUPERSEDED",
+                                       "2|1|CALCULATED"
+                                   ],
+                     "kpiRows":  [
+                                     "cmx2lhr9p83egx095wn2m2d3c|3",
+                                     "cmx3sj9r200071s9573vrt4so|3"
+                                 ],
+                     "evidenceRows":  [
+                                          "cmx2lhr9p83egx095wn2m2d3c|6",
+                                          "cmx3sj9r200071s9573vrt4so|6"
+                                      ],
+                     "totalResultRows":  "44"
+                 },
+    "recovery":  {
+                     "http":  201,
+                     "messageKey":  null,
+                     "body":  "{\"id\":\"cmx3smvny000s1s95mv7d383f\",\"companyId\":\"cmrvaph2200009g95oj1o8m1j\",\"branchId\":\"cmrvaph4100019g95kisacppa\",\"requestKeyHash\":\"10a08004fb22f63a9ba8dbf8025b57555ca91e1bc05128d2899719e8f71ee647\",\"clientRequestId\":\"p4-final04-recovery-20261201-3\",\"clientRequestHash\":\"420b087197e97299cdf92bdab09b38c90b399a48dd9d7303987ba1ba9f41a616\",\"periodType\":\"DAILY\",\"performanceDate\":\"2026-11-19T00:00:00.000Z\",\"dateFrom\":\"2026-11-19T00:00:00.000Z\",\"dateTo\":\"2026-11-20T00:00:00.000Z\",\"businessTimezone\":\"UTC\",\"status\":\"COMPLETED\",\"triggerType\":\"RECALCULATION\",\"triggeredByUserId\":\"cmv7a14z2000ago95fh1ra5pl\",\"engineVersion\":\"PERF-DAILY-1.0.0\",\"startedAt\":\"2026-11-30T21:42:02.428Z\",\"completedAt\":\"2026-11-30T21:42:02.844Z\",\"ownerInstanceId\":\"DELL:1360\",\"claimToken\":\"e345cf9a-e65c-48ea-abbb-ee07f541e811\",\"heartbeatAt\":\"2026-11-30T21:42:02.844Z\",\"recoveredAt\":null,\"recoveryReason\":null,\"eligibleEmployees\":1,\"calculated\":0,\"incomplete\":0,\"notApplicable\":0,\"failed\":0,\"unchanged\":1,\"sourceChanged\":0,\"errorSummary\":null,\"metadataJson\":\"{\\\"operationalPersonId\\\":\\\"cmv5vr7gs000icc95x5zirrqp\\\",\\\"departmentId\\\":null,\\\"performanceProfileId\\\":null,\\\"clientRequestId\\\":\\\"p4-final04-recovery-20261201-3\\\",\\\"reason\\\":\\\"DATA_CORRECTION\\\",\\\"requestedDailyResultId\\\":\\\"cmx3sj9r200071s9573vrt4so\\\",\\\"requestedRevision\\\":2,\\\"requestedRevisionWasStale\\\":false,\\\"businessTimezone\\\":\\\"UTC\\\",\\\"finalizedAt\\\":\\\"2026-11-30T21:42:02.844Z\\\",\\\"partialRecovery\\\":{\\\"required\\\":false,\\\"failed\\\":0,\\\"incomplete\\\":0,\\\"sourceChanged\\\":0,\\\"retryRequired\\\":false,\\\"failedEmployeeDateKeys\\\":[]}}\",\"createdAt\":\"2026-11-30T21:42:02.446Z\",\"updatedAt\":\"2026-11-30T21:42:02.845Z\",\"idempotent\":false,\"errors\":[],\"requestedDailyResultId\":\"cmx3sj9r200071s9573vrt4so\",\"requestedRevision\":2,\"requestedRevisionWasStale\":false,\"resolvedToCurrentLogicalIdentity\":true}"
+                 },
+    "newRun":  "cmx3smvny000s1s95mv7d383f|COMPLETED|0|0|1|0",
+    "postResult":  "cmx3sj9r200071s9573vrt4so|2|1|CALCULATED|93.0000|e3b241c842885e6f6ebb3e1af5b9becb86c49b228c5561e04792df41b37d7808|6|2026-11-30 21:39:14.0360000",
+    "postState":  {
+                      "revisions":  [
+                                        "1|0|SUPERSEDED",
+                                        "2|1|CALCULATED"
+                                    ],
+                      "kpiRows":  [
+                                      "cmx2lhr9p83egx095wn2m2d3c|3",
+                                      "cmx3sj9r200071s9573vrt4so|3"
+                                  ],
+                      "evidenceRows":  [
+                                           "cmx2lhr9p83egx095wn2m2d3c|6",
+                                           "cmx3sj9r200071s9573vrt4so|6"
+                                       ],
+                      "totalResultRows":  "44",
+                      "current":  "cmx3sj9r200071s9573vrt4so",
+                      "outcome":  "UNCHANGED||cmx3sj9r200071s9573vrt4so|0",
+                      "newStaging":  [
+                                         "ABORTED|3"
+                                     ]
+                  },
+    "checks":  {
+                   "RECOVERY_HTTP_201":  true,
+                   "RECOVERY_RUN_STATUS_COMPLETED":  true,
+                   "RECOVERY_RUN_FAILED_ZERO":  true,
+                   "RECOVERY_RUN_ERRORS_EMPTY":  true,
+                   "RECOVERY_RUN_CALCULATED_ZERO":  true,
+                   "RECOVERY_RUN_UNCHANGED_ONE":  true,
+                   "RECOVERY_RUN_SOURCE_CHANGED_ZERO":  true,
+                   "RECOVERY_OUTCOME_UNCHANGED_BOUND":  true,
+                   "RECOVERY_OUTCOME_NOT_RETRYABLE":  true,
+                   "NO_ERROR_OUTCOME_FOR_RECOVERY":  [
+                                                         "0"
+                                                     ],
+                   "RESULT_ROW_IDENTICAL":  true,
+                   "RESULT_STILL_CURRENT":  true,
+                   "EXACTLY_ONE_CURRENT":  true,
+                   "PRIOR_REVISIONS_RETAINED":  true,
+                   "PRIOR_KPI_ROWS_UNCHANGED":  true,
+                   "PRIOR_EVIDENCE_ROWS_UNCHANGED":  true,
+                   "NO_NEW_RESULT_ROW":  true,
+                   "NO_COMMITTED_STAGING":  true,
+                   "NEW_RUN_ROW_PRESENT":  true
+               },
+    "ALL_PASS":  true
+}
