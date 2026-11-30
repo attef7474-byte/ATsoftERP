@@ -36,8 +36,8 @@ export class PerformanceScoringService {
     return d;
   }
 
-  private async assertProfile(companyId: string, id: string) {
-    const row = await this.prisma.performanceProfile.findFirst({ where: { id, companyId, deletedAt: null } });
+  private async assertProfile(companyId: string, id: string, db: any = this.prisma) {
+    const row = await db.performanceProfile.findFirst({ where: { id, companyId, deletedAt: null } });
     if (!row) throw this.bad('performanceProfileId', 'validation.invalidReference', 'Performance profile not found');
     return row;
   }
@@ -534,10 +534,10 @@ export class PerformanceScoringService {
     };
   }
 
-  private async resolveCanonicalProductionTarget(kpiCode: string, ctx: ActiveOperationalContext, at: Date) {
+  private async resolveCanonicalProductionTarget(kpiCode: string, ctx: ActiveOperationalContext, at: Date, db: any = this.prisma) {
     const field = this.productionTargetCodeForKpi(kpiCode);
     if (!field) return null;
-    const targets = await this.prisma.productionPerformanceTarget.findMany({
+    const targets = await db.productionPerformanceTarget.findMany({
       where: {
         companyId: ctx.companyId,
         branchId: ctx.branchId,
@@ -595,9 +595,9 @@ export class PerformanceScoringService {
     };
   }
 
-  async resolveTargetForKpi(kpi: any, profileId: string | null, ctx: ActiveOperationalContext, at: Date, personCtx: any) {
+  async resolveTargetForKpi(kpi: any, profileId: string | null, ctx: ActiveOperationalContext, at: Date, personCtx: any, db: any = this.prisma) {
     const baseWhere: any = { companyId: ctx.companyId, kpiDefinitionId: kpi.id, deletedAt: null, status: 'ACTIVE', ...this.effectiveWhere(at) };
-    const candidates = await this.prisma.performanceKpiTarget.findMany({ where: baseWhere, orderBy: [{ revision: 'desc' }, { effectiveFrom: 'desc' }] });
+    const candidates = await db.performanceKpiTarget.findMany({ where: baseWhere, orderBy: [{ revision: 'desc' }, { effectiveFrom: 'desc' }] });
 
     const personDept = personCtx?.organization?.department?.id ?? null;
     const personJob = personCtx?.organization?.jobTitle?.id ?? null;
@@ -627,19 +627,19 @@ export class PerformanceScoringService {
     };
 
     const applicable = candidates.filter(contextMatches);
-    applicable.sort((a,b)=>scoreSpecificity(b)-scoreSpecificity(a));
+    applicable.sort((a: any, b: any)=>scoreSpecificity(b)-scoreSpecificity(a));
     if (applicable.length > 0) {
       const topScore = scoreSpecificity(applicable[0]);
-      const top = applicable.filter(t => scoreSpecificity(t) === topScore);
+      const top = applicable.filter((t: any) => scoreSpecificity(t) === topScore);
       if (top.length > 1) {
-        return { status: 'CONFIGURATION_MISSING', reason: 'AMBIGUOUS_TARGET', explanation: 'Multiple active performance targets match the same specificity.', matches: top.map(t=>({id:t.id,scopeType:t.scopeType,revision:t.revision})), ...this.targetResolutionEvidence(null) };
+        return { status: 'CONFIGURATION_MISSING', reason: 'AMBIGUOUS_TARGET', explanation: 'Multiple active performance targets match the same specificity.', matches: top.map((t: any)=>({id:t.id,scopeType:t.scopeType,revision:t.revision})), ...this.targetResolutionEvidence(null) };
       }
       const m = top[0];
       const target = { sourceType: 'PERFORMANCE_KPI_TARGET', sourceId: m.id, sourceCode: null, scopeType: m.scopeType, targetValue: m.targetValue, minimumAcceptableValue: m.minimumAcceptableValue, maximumExceptionalValue: m.maximumExceptionalValue, effectiveFrom: m.effectiveFrom, effectiveTo: m.effectiveTo, revision: m.revision, explanation: `Resolved from PerformanceKpiTarget ${m.id} (${m.scopeType}) revision ${m.revision}.` };
       return { status: 'RESOLVED', target, ...this.targetResolutionEvidence(target) };
     }
 
-    const canonical = await this.resolveCanonicalProductionTarget(kpi.code, ctx, at);
+    const canonical = await this.resolveCanonicalProductionTarget(kpi.code, ctx, at, db);
     if (canonical) {
       if (canonical.status !== 'RESOLVED') return { ...canonical, ...this.targetResolutionEvidence(null) };
       return { status: 'RESOLVED', target: canonical.target, ...this.targetResolutionEvidence(canonical.target) };
@@ -740,18 +740,18 @@ export class PerformanceScoringService {
 
 
   // ----------------- Readiness / Coverage -----------------
-  private async activeWeightsForProfile(profileId: string, companyId: string, at: Date) {
-    return this.prisma.performanceProfileKpiWeight.findMany({
+  private async activeWeightsForProfile(profileId: string, companyId: string, at: Date, db: any = this.prisma) {
+    return db.performanceProfileKpiWeight.findMany({
       where: { companyId, performanceProfileId: profileId, deletedAt: null, status: "ACTIVE", effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] },
       include: { kpiDefinition: { select: { id: true, code: true, name: true, nameAr: true, nameEn: true, domain: true, direction: true, measurementUnit: true, isActive: true, status: true, calculationVersion: true } } },
       orderBy: [{ createdAt: "asc" }],
     });
   }
 
-  private async detectOverlapIssues(companyId: string, profileId: string, at: Date) {
+  private async detectOverlapIssues(companyId: string, profileId: string, at: Date, db: any = this.prisma) {
     const issues: any[] = [];
     const check = async (model: 'performanceKpiTarget' | 'performanceProfileKpiWeight' | 'performanceKpiScoringRule', label: string, extraWhere: any, keyFn: (r: any) => string) => {
-      const rows = await (this.prisma as any)[model].findMany({ where: { companyId, deletedAt: null, status: 'ACTIVE', effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }], ...extraWhere } });
+      const rows = await (db as any)[model].findMany({ where: { companyId, deletedAt: null, status: 'ACTIVE', effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }], ...extraWhere } });
       const seen = new Map<string, any>();
       for (const r of rows) {
         const key = keyFn(r);
@@ -765,17 +765,17 @@ export class PerformanceScoringService {
     return issues;
   }
 
-  async profileReadiness(profileId: string, ctx: ActiveOperationalContext, atIso?: string) {
+  async profileReadiness(profileId: string, ctx: ActiveOperationalContext, atIso?: string, db: any = this.prisma) {
     const at = this.parseDate(atIso || new Date().toISOString(), "at", true)!;
-    const profile = await this.assertProfile(ctx.companyId, profileId);
-    const weights = await this.activeWeightsForProfile(profileId, ctx.companyId, at);
+    const profile = await this.assertProfile(ctx.companyId, profileId, db);
+    const weights = await this.activeWeightsForProfile(profileId, ctx.companyId, at, db);
     let sum = D0; const issues: any[] = []; const items: any[] = [];
     if (weights.length === 0) issues.push({ code: "MISSING_WEIGHT", issues: ["NO_ACTIVE_WEIGHTS"] });
     for (const w of weights) {
       const weight = new Prisma.Decimal(w.weightPercent);
       sum = sum.plus(weight);
-      const rule = await this.prisma.performanceKpiScoringRule.findFirst({ where: { companyId: ctx.companyId, kpiDefinitionId: w.kpiDefinitionId, deletedAt: null, status: "ACTIVE", effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }], AND: [{ OR: [{ performanceProfileId: profileId }, { performanceProfileId: null }] }] }, orderBy: [{ performanceProfileId: "desc" }, { revision: "desc" }] });
-      const target = await this.resolveTargetForKpi(w.kpiDefinition, profileId, ctx, at, null);
+      const rule = await db.performanceKpiScoringRule.findFirst({ where: { companyId: ctx.companyId, kpiDefinitionId: w.kpiDefinitionId, deletedAt: null, status: "ACTIVE", effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }], AND: [{ OR: [{ performanceProfileId: profileId }, { performanceProfileId: null }] }] }, orderBy: [{ performanceProfileId: "desc" }, { revision: "desc" }] });
+      const target = await this.resolveTargetForKpi(w.kpiDefinition, profileId, ctx, at, null, db);
       const kpiIssues: string[] = [];
       if (!w.kpiDefinition.isActive || w.kpiDefinition.status !== "ACTIVE") kpiIssues.push("KPI_NOT_ACTIVE");
       if (!rule && !w.isInformational) kpiIssues.push("MISSING_RULE");
@@ -786,7 +786,7 @@ export class PerformanceScoringService {
     const total = sum.toDecimalPlaces(4);
     const weightOk = decEq(total, D100);
     if (!weightOk) issues.push({ code: "INVALID_WEIGHT_TOTAL", issues: ["ACTIVE_WEIGHT_SUM=" + total.toString()], actual: total.toString(), expected: "100.0000" });
-    const overlapIssues = await this.detectOverlapIssues(ctx.companyId, profileId, at);
+    const overlapIssues = await this.detectOverlapIssues(ctx.companyId, profileId, at, db);
     for (const oi of overlapIssues) issues.push(oi);
     const readyFinal = issues.length === 0 && weights.length > 0 && weightOk;
     return { profile: { id: profile.id, code: profile.code, name: profile.name, nameAr: profile.nameAr, nameEn: profile.nameEn }, at: at.toISOString(), status: readyFinal ? "READY_FOR_SCORING" : "NOT_READY", activeWeightTotal: total.toString(), weightOk, issueCount: issues.length, issues, items };
@@ -813,10 +813,10 @@ export class PerformanceScoringService {
   }
 
   // ----------------- Simulation -----------------
-  private async detectPeriodSplit(companyId: string, profileId: string, kpiIds: string[], from: Date, to: Date) {
+  private async detectPeriodSplit(companyId: string, profileId: string, kpiIds: string[], from: Date, to: Date, db: any = this.prisma) {
     const inPeriod = (d: Date | null) => d != null && d > from && d <= to;
     const checkModel = async (model: 'performanceKpiTarget' | 'performanceProfileKpiWeight' | 'performanceKpiScoringRule', extraWhere: any = {}) => {
-      const rows = await (this.prisma as any)[model].findMany({ where: { companyId, deletedAt: null, status: { in: ['ACTIVE','SUPERSEDED','INACTIVE'] }, kpiDefinitionId: { in: kpiIds }, ...extraWhere }, select: { id: true, kpiDefinitionId: true, effectiveFrom: true, effectiveTo: true, status: true, revision: true } });
+      const rows = await (db as any)[model].findMany({ where: { companyId, deletedAt: null, status: { in: ['ACTIVE','SUPERSEDED','INACTIVE'] }, kpiDefinitionId: { in: kpiIds }, ...extraWhere }, select: { id: true, kpiDefinitionId: true, effectiveFrom: true, effectiveTo: true, status: true, revision: true } });
       return rows.some((r: any) => inPeriod(new Date(r.effectiveFrom)) || inPeriod(r.effectiveTo ? new Date(r.effectiveTo) : null));
     };
     const [w, tr, rr] = await Promise.all([
@@ -827,7 +827,7 @@ export class PerformanceScoringService {
     return w || tr || rr;
   }
 
-  async simulate(dto: any, ctx: ActiveOperationalContext, _userId?: string) {
+  async simulate(dto: any, ctx: ActiveOperationalContext, _userId?: string, db: any = this.prisma) {
     const at = this.parseDate(dto.dateTo || dto.at, "dateTo", true)!;
     const from = this.parseDate(dto.dateFrom || dto.at, "dateFrom", true)!;
     if (from >= at) throw this.bad("dateFrom", "validation.invalidRange", "dateFrom must be before dateTo");
@@ -836,29 +836,29 @@ export class PerformanceScoringService {
     const collectAllEvidence = dto.collectAllEvidence === true || Number(dto.evidenceLimit ?? 0) >= 9999;
     const employeeId = String(dto.operationalPersonId || dto.employeeId || "").trim();
     if (!employeeId) throw this.bad("operationalPersonId", "validation.required", "operationalPersonId is required");
-    const personCtx = await this.contextService.resolve(employeeId, ctx, at);
+    const personCtx = await this.contextService.resolve(employeeId, ctx, at, db);
     const profile = personCtx.performanceProfile;
     if (!profile) return { previewOnly: true, noPersistedEvaluation: true, simulationLabel: "PREVIEW_ONLY_NOT_APPROVED", status: "CONFIGURATION_MISSING", reason: "NO_PROFILE", employee: personCtx.employee, performanceProfile: null, period: { from: from.toISOString(), to: at.toISOString() }, kpis: [], provisionalTotal: null, completenessPercent: 0, configuredWeightCovered: "0", missingRequiredKpis: [] };
-    const readiness = await this.profileReadiness(profile.id, ctx, at.toISOString());
-    const weights = await this.activeWeightsForProfile(profile.id, ctx.companyId, at);
-    const kpiIds = weights.map(w => w.kpiDefinitionId);
-    const split = kpiIds.length ? await this.detectPeriodSplit(ctx.companyId, profile.id, kpiIds, from, at) : false;
+    const readiness = await this.profileReadiness(profile.id, ctx, at.toISOString(), db);
+    const weights = await this.activeWeightsForProfile(profile.id, ctx.companyId, at, db);
+    const kpiIds = weights.map((w: any) => w.kpiDefinitionId);
+    const split = kpiIds.length ? await this.detectPeriodSplit(ctx.companyId, profile.id, kpiIds, from, at, db) : false;
     if (split) {
       return { previewOnly: true, noPersistedEvaluation: true, simulationLabel: "PREVIEW_ONLY_NOT_APPROVED", status: "CONFIGURATION_PERIOD_SPLIT_REQUIRED", reason: "CONFIGURATION_PERIOD_SPLIT_REQUIRED", employee: personCtx.employee, performanceProfile: { id: profile.id, code: profile.code, name: profile.name, nameAr: profile.nameAr, nameEn: profile.nameEn }, period: { from: from.toISOString(), to: at.toISOString() }, readiness, kpis: [], provisionalTotal: null, completenessPercent: 0, configuredWeightCovered: "0", missingRequiredKpis: [] };
     }
     const sourceErrors: any[] = [];
     const kpis: any[] = []; let weightedSum = D0; let calculableWeight = D0; let hasRequiredIssue = false; const missingRequiredKpis: any[] = [];
-    const totalWeight = weights.reduce((acc,w)=>acc.plus(new Prisma.Decimal(w.weightPercent)), D0);
+    const totalWeight = weights.reduce((acc: any,w: any)=>acc.plus(new Prisma.Decimal(w.weightPercent)), D0);
     for (const w of weights) {
       const kpi = w.kpiDefinition; const weight = new Prisma.Decimal(w.weightPercent);
-      const rule = await this.prisma.performanceKpiScoringRule.findFirst({ where: { companyId: ctx.companyId, kpiDefinitionId: kpi.id, deletedAt: null, status: "ACTIVE", effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }], AND: [{ OR: [{ performanceProfileId: profile.id }, { performanceProfileId: null }] }] }, orderBy: [{ performanceProfileId: "desc" }, { revision: "desc" }] });
-      const targetRes = await this.resolveTargetForKpi(kpi, profile.id, ctx, at, personCtx);
+      const rule = await db.performanceKpiScoringRule.findFirst({ where: { companyId: ctx.companyId, kpiDefinitionId: kpi.id, deletedAt: null, status: "ACTIVE", effectiveFrom: { lte: at }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }], AND: [{ OR: [{ performanceProfileId: profile.id }, { performanceProfileId: null }] }] }, orderBy: [{ performanceProfileId: "desc" }, { revision: "desc" }] });
+      const targetRes = await this.resolveTargetForKpi(kpi, profile.id, ctx, at, personCtx, db);
       let preview: any = null;
       const previewSink = dto.evidenceSink ? {
-        push: (batch: any[]) => dto.evidenceSink.push(batch, { kpiCode: kpi.code, kpiId: kpi.id }),
-        abort: () => dto.evidenceSink.abort ? dto.evidenceSink.abort({ kpiCode: kpi.code, kpiId: kpi.id }) : undefined,
+        push: (batch: any[], meta?: any) => dto.evidenceSink.push(batch, { ...(meta || {}), kpiCode: kpi.code, kpiId: kpi.id }),
+        abort: (meta?: any) => dto.evidenceSink.abort ? dto.evidenceSink.abort({ ...(meta || {}), kpiCode: kpi.code, kpiId: kpi.id }) : undefined,
       } : undefined;
-      try { preview = await this.previewService.preview({ operationalPersonId: employeeId, kpiCode: kpi.code, dateFrom: from.toISOString(), dateTo: at.toISOString(), evidenceLimit, collectAllEvidence: collectAllEvidence === true, evidenceSink: previewSink, snapshotAt } as any, ctx); } catch (e: any) { sourceErrors.push({ kpiId: kpi.id, code: kpi.code, message: String(e?.message || e).slice(0, 500) }); preview = { status: "SOURCE_UNAVAILABLE", rawValue: null, evidenceCount: 0, explanation: e?.message || "Preview failed", dataQuality: { issues: ["previewException"], notes: [] } }; }
+      try { preview = await this.previewService.preview({ operationalPersonId: employeeId, kpiCode: kpi.code, dateFrom: from.toISOString(), dateTo: at.toISOString(), evidenceLimit, collectAllEvidence: collectAllEvidence === true, evidenceSink: previewSink, snapshotAt } as any, ctx, db); } catch (e: any) { sourceErrors.push({ kpiId: kpi.id, code: kpi.code, message: String(e?.message || e).slice(0, 500) }); preview = { status: "SOURCE_UNAVAILABLE", rawValue: null, evidenceCount: 0, explanation: e?.message || "Preview failed", dataQuality: { issues: ["previewException"], notes: [] } }; }
       const truncationIssues = new Set(["evidenceHardMaxExceeded", "evidenceTruncated", "EVIDENCE_HARD_MAX_EXCEEDED"]);
       const hasEvidenceTruncation = (Array.isArray(preview?.dataQuality?.issues) ? preview.dataQuality.issues : []).some((i: any) => truncationIssues.has(String(i)));
       const rawStatus = String(preview?.status || "INSUFFICIENT_DATA"); let score: number | null = null; let scoreStatus = rawStatus; let scoreExplanation = ""; const target: any = targetRes.status === "RESOLVED" ? (targetRes as any).target : null;

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { ActiveOperationalContext } from '../../../common/operational-context/operational-context.types';
@@ -6,8 +7,12 @@ import { PerformanceScoringService } from '../scoring/performance-scoring.servic
 import {
   PERFORMANCE_DAILY_CALCULATION_VERSION,
   PERFORMANCE_DAILY_ENGINE_VERSION,
+  PERFORMANCE_DAILY_EVIDENCE_PAGE_SIZE,
+  PERFORMANCE_DAILY_EVIDENCE_PERSIST_BATCH,
+  PERFORMANCE_DAILY_EVIDENCE_STAGE_READ_LIMIT,
+  PERFORMANCE_DAILY_EVIDENCE_STAGING_BATCH_SIZE,
 } from './performance-daily.constants';
-import { dailyIdentityHash, parsePerformanceDate, resolveBusinessTimezone, sourceFingerprint, stableStringify } from './performance-daily.util';
+import { dailyIdentityHash, evidencePayloadHash, parsePerformanceDate, resolveBusinessTimezone, sourceFingerprint, stableStringify } from './performance-daily.util';
 
 export interface DailyCalculationInput {
   ctx: ActiveOperationalContext;
@@ -20,6 +25,9 @@ export interface DailyCalculationInput {
   recalculationReason?: string | null;
   businessTimezone?: string;
   claimToken?: string | null;
+  /** P4-FINAL-03: preserved per-employee attempt number for durable selective retry. */
+  employeeAttempts?: number;
+  employeeErrorCode?: string | null;
 }
 
 export interface DailyCalculationOutcome {
@@ -36,7 +44,14 @@ export interface PreparedDailyCalculation {
   window: ReturnType<typeof parsePerformanceDate>;
   simulation: any;
   mapped: any;
-  stagedEvidence: Map<string, any[]>;
+  /** Stable key selecting only this employee/day/run's durable staging batches. */
+  stagingKey: string;
+  /** Expected full-evidence count per KPI code, from the canonical evidence hasher. */
+  expectedEvidenceCount: Map<string, number>;
+  /** KPIs whose source stream refused truncation; their staged rows are aborted, never published. */
+  truncatedKpiCodes: Set<string>;
+  /** SQL Server transaction snapshot authority used by all source reads. */
+  snapshotAt: Date;
 }
 
 const dec = (v: any) => (v === null || v === undefined || v === '' ? null : new Prisma.Decimal(v));
@@ -46,7 +61,7 @@ const json = (v: any, limit = 4000) => {
 };
 const text = (v: any, limit = 4000) => (v === null || v === undefined ? null : String(v).slice(0, limit));
 
-type DailyEvidenceSinkMeta = { kpiCode?: string; kpiId?: string };
+type DailyEvidenceSinkMeta = { kpiCode?: string; kpiId?: string; batchHash?: string; rowCount?: number };
 type DailyEvidenceSink = {
   push(batch: any[], meta?: DailyEvidenceSinkMeta): Promise<void> | void;
   abort?(meta?: DailyEvidenceSinkMeta): Promise<void> | void;
@@ -56,25 +71,51 @@ type DailyEvidenceSink = {
 export class EmployeeDailyPerformanceCalculator {
   constructor(private prisma: PrismaService, private scoring: PerformanceScoringService) {}
 
+  /** DB-authoritative lifecycle time; never the host clock. */
+  private async dbNow(db: Prisma.TransactionClient | any = this.prisma): Promise<Date> {
+    const rows: any[] = await db.$queryRawUnsafe('SELECT SYSUTCDATETIME() AS value');
+    const value = rows?.[0]?.value;
+    const parsed = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(parsed.getTime())) throw new Error('SERVER_TIME_UNAVAILABLE');
+    return parsed;
+  }
+
+  /** DB-authoritative snapshot time; never the host clock. */
+  private async snapshotAt(db: Prisma.TransactionClient | any): Promise<Date> {
+    const rows: any[] = await db.$queryRawUnsafe('SELECT SYSUTCDATETIME() AS snapshotAt');
+    const value = rows?.[0]?.snapshotAt;
+    const parsed = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(parsed.getTime())) throw new Error('SNAPSHOT_TIME_UNAVAILABLE');
+    return parsed;
+  }
+
   /** Single canonical Phase 2 raw + Phase 3 scoring path. No second formula and no source mutation. */
-  private async simulateOne(input: DailyCalculationInput, evidenceSink?: DailyEvidenceSink) {
-    const businessTimezone = input.businessTimezone || await resolveBusinessTimezone(this.prisma, input.ctx);
+  private async simulateOne(
+    input: DailyCalculationInput,
+    evidenceSink?: DailyEvidenceSink,
+    db: Prisma.TransactionClient | any = this.prisma,
+    snapshotAt?: Date,
+  ) {
+    const businessTimezone = input.businessTimezone || await resolveBusinessTimezone(db, input.ctx);
     const window = parsePerformanceDate(input.dateKey, businessTimezone);
+    const at = snapshotAt ?? await this.snapshotAt(db);
     const simulation = await this.scoring.simulate(
       {
         operationalPersonId: input.operationalPersonId,
         performanceDate: window.dateKey,
         dateFrom: window.localStart.toISOString(),
         dateTo: window.localEnd.toISOString(),
-        evidenceLimit: 100000,
+        evidenceLimit: PERFORMANCE_DAILY_EVIDENCE_PAGE_SIZE * 200,
         collectAllEvidence: true,
         businessTimezone,
         evidenceSink,
+        snapshotAt: at.toISOString(),
       },
       input.ctx,
       input.userId ?? undefined,
+      db,
     );
-    return { window, simulation, businessTimezone };
+    return { window, simulation, businessTimezone, snapshotAt: at };
   }
 
   /** Read-only fingerprint probe. Executes canonical simulation but never writes. */
@@ -170,29 +211,214 @@ export class EmployeeDailyPerformanceCalculator {
     });
   }
 
-  /** Read-only canonical simulation. Kept outside write transactions so long evidence streams do not hold locks. */
+  /**
+   * Read-only canonical simulation inside one SQL Server SERIALIZABLE transaction. Evidence is
+   * streamed in bounded batches into durable staging; no full evidence array is accumulated
+   * in application memory and no concurrent source mutation can change the evidence view
+   * observed by this calculation. Prisma 7.x rejects a SNAPSHOT interactive-transaction level,
+   * so SERIALIZABLE is the supported DB-authoritative consistent-view primitive.
+   */
   async prepareCalculation(input: DailyCalculationInput): Promise<PreparedDailyCalculation> {
-    const stagedEvidence = new Map<string, any[]>();
+    const stagingKey = `${input.runId}:${dailyIdentityHash(input.ctx, input.operationalPersonId, input.dateKey)}:${randomUUID().slice(0, 12)}`;
+    let batchIndex = 0;
+    // All staging writes must occur on the same SERIALIZABLE transaction as the source reads,
+    // otherwise a rollback would leave premature rows outside the consistent source view.
+    let activeDb: any = this.prisma;
+    const writeBatch = async (batch: any[], meta?: DailyEvidenceSinkMeta, status = 'STAGED') => {
+      if (!batch.length) return;
+      const kpiCode = String(meta?.kpiCode || meta?.kpiId || 'UNKNOWN').slice(0, 100);
+      const payloadJson = stableStringify(batch);
+      const batchHash = evidencePayloadHash(batch);
+      // The stream producer hashes every batch before handing it over. Independent
+      // recomputation here prevents a mutated/misattributed batch from being staged.
+      if (meta?.batchHash && meta.batchHash !== batchHash) {
+        const err: any = new Error(`EVIDENCE_BATCH_HASH_MISMATCH:${kpiCode}:${batchIndex}`);
+        err.code = 'EVIDENCE_BATCH_HASH_MISMATCH';
+        throw err;
+      }
+      if (meta?.rowCount != null && Number(meta.rowCount) !== batch.length) {
+        const err: any = new Error(`EVIDENCE_BATCH_COUNT_MISMATCH:${kpiCode}:${batch.length}:${meta.rowCount}`);
+        err.code = 'EVIDENCE_BATCH_COUNT_MISMATCH';
+        throw err;
+      }
+      const now = await this.dbNow(activeDb);
+      await activeDb.performanceEvidenceStagingBatch.createMany({
+        data: [{
+          stagingKey,
+          runId: input.runId,
+          companyId: input.ctx.companyId,
+          branchId: input.ctx.branchId,
+          kpiCode,
+          kpiId: String(meta?.kpiId || kpiCode),
+          batchIndex: batchIndex++,
+          rowCount: batch.length,
+          payloadJson,
+          payloadHash: batchHash,
+          status,
+          createdAt: now,
+          updatedAt: now,
+        }],
+      });
+    };
     const evidenceSink: DailyEvidenceSink = {
-      push: async (batch, meta) => {
-        const key = String(meta?.kpiCode || meta?.kpiId || 'UNKNOWN');
-        const target = stagedEvidence.get(key) ?? [];
-        for (const item of batch) target.push(item);
-        stagedEvidence.set(key, target);
-      },
+      push: async (batch, meta) => writeBatch(batch, meta),
       abort: async (meta) => {
-        const key = String(meta?.kpiCode || meta?.kpiId || 'UNKNOWN');
-        stagedEvidence.delete(key);
+        const where: any = { stagingKey, status: 'STAGED' };
+        if (meta?.kpiCode) where.kpiCode = String(meta.kpiCode).slice(0, 100);
+        await activeDb.performanceEvidenceStagingBatch.updateMany({
+          where,
+          data: { status: 'ABORTED', updatedAt: await this.dbNow(activeDb) },
+        });
       },
     };
-    const { simulation, window, businessTimezone } = await this.simulateOne({ ...input }, evidenceSink);
-    return { businessTimezone, window, simulation, mapped: this.mapSimulation(simulation, window), stagedEvidence };
+    try {
+      const { simulation, window, businessTimezone, snapshotAt } = await this.prisma.$transaction(
+        async (tx) => {
+          activeDb = tx;
+          return this.simulateOne({ ...input }, evidenceSink, tx);
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 600000 },
+      );
+      const expectedEvidenceCount = new Map<string, number>();
+      const truncatedKpiCodes = new Set<string>();
+      for (const kpi of Array.isArray(simulation?.kpis) ? simulation.kpis : []) {
+        const code = String(kpi?.kpi?.code || 'UNKNOWN');
+        const fingerprint = kpi?.evidenceFingerprint;
+        const truncated = kpi?.evidenceTruncated === true
+          || (Array.isArray(kpi?.dataQuality?.issues)
+            && kpi.dataQuality.issues.some((issue: any) => ['evidenceHardMaxExceeded', 'evidenceTruncated', 'EVIDENCE_HARD_MAX_EXCEEDED'].includes(String(issue))));
+        if (truncated) {
+          truncatedKpiCodes.add(code);
+          expectedEvidenceCount.set(code, 0);
+          continue;
+        }
+        expectedEvidenceCount.set(code, Math.max(0, Number(fingerprint?.count ?? kpi?.evidenceCount ?? 0)));
+      }
+      return {
+        businessTimezone,
+        window,
+        simulation,
+        mapped: this.mapSimulation(simulation, window),
+        stagingKey,
+        expectedEvidenceCount,
+        truncatedKpiCodes,
+        snapshotAt,
+      };
+    } catch (error) {
+      await this.prisma.performanceEvidenceStagingBatch.updateMany({
+        where: { stagingKey, status: 'STAGED' },
+        data: { status: 'ABORTED', updatedAt: await this.dbNow() },
+      }).catch(() => undefined);
+      throw error;
+    } finally {
+      activeDb = this.prisma;
+    }
+  }
+
+  /** Reclaims staging rows from interrupted calculations using DB-authoritative time. */
+  async cleanupAbandonedStaging(olderThanMinutes = 120): Promise<number> {
+    // Terminal ABANDONED is explicit: those rows are never eligible for publication.
+    const affected = await this.prisma.$executeRaw`
+      UPDATE [dbo].[performance_evidence_staging_batches]
+      SET [status] = 'ABANDONED', [updatedAt] = SYSUTCDATETIME()
+      WHERE [status] = 'STAGED'
+        AND [createdAt] < DATEADD(MINUTE, -${olderThanMinutes}, SYSUTCDATETIME())
+    `;
+    return Number(affected ?? 0);
+  }
+
+  /** Marks all staged rows for a key as aborted. Used when no result is published or a write transaction fails. */
+  async abortStaging(stagingKey: string): Promise<void> {
+    await this.prisma.performanceEvidenceStagingBatch.updateMany({
+      where: { stagingKey, status: 'STAGED' },
+      data: { status: 'ABORTED', updatedAt: await this.dbNow() },
+    });
+  }
+
+  private async abortStagingWithinTransaction(tx: Prisma.TransactionClient, stagingKey: string): Promise<void> {
+    await tx.performanceEvidenceStagingBatch.updateMany({
+      where: { stagingKey, status: 'STAGED' },
+      data: { status: 'ABORTED', updatedAt: await this.dbNow(tx) },
+    });
+  }
+
+  private async upsertEmployeeOutcomeWithinTransaction(
+    tx: Prisma.TransactionClient,
+    input: DailyCalculationInput,
+    dateKey: string,
+    status: string,
+    errorCode: string | null,
+    resultId: string | null,
+  ): Promise<void> {
+    await tx.performanceDailyEmployeeOutcome.upsert({
+      where: {
+        runId_operationalPersonId_dateKey: {
+          runId: input.runId,
+          operationalPersonId: input.operationalPersonId,
+          dateKey,
+        },
+      },
+      create: {
+        runId: input.runId,
+        companyId: input.ctx.companyId,
+        branchId: input.ctx.branchId,
+        operationalPersonId: input.operationalPersonId,
+        dateKey,
+        status,
+        errorCode,
+        resultId,
+        retryable: status === 'ERROR',
+        attempts: Math.max(1, Number(input.employeeAttempts ?? 1)),
+      },
+      update: {
+        status,
+        errorCode,
+        resultId,
+        retryable: status === 'ERROR',
+        attempts: Math.max(1, Number(input.employeeAttempts ?? 1)),
+      },
+    });
   }
 
   /** Header + KPI snapshots + evidence are persisted atomically. Old revisions are never deleted or mutated. */
   async persistWithinTransaction(tx: Prisma.TransactionClient, input: DailyCalculationInput, prepared: PreparedDailyCalculation): Promise<DailyCalculationOutcome> {
-    const { businessTimezone, window, mapped, stagedEvidence } = prepared;
+    const { businessTimezone, window, mapped, stagingKey, expectedEvidenceCount, truncatedKpiCodes } = prepared;
     const identityHash = dailyIdentityHash(input.ctx, input.operationalPersonId, window.dateKey);
+    const lifecycleAt = await this.dbNow(tx);
+
+    // Any staged evidence for a truncated/refused KPI is terminal: abort it inside this
+    // transaction so it can never be published by a later consumer or cleanup race.
+    if (truncatedKpiCodes.size > 0) {
+      await tx.performanceEvidenceStagingBatch.updateMany({
+        where: { stagingKey, status: 'STAGED', kpiCode: { in: [...truncatedKpiCodes] } },
+        data: { status: 'ABORTED', updatedAt: lifecycleAt },
+      });
+    }
+
+    // Count reconciliation happens before any durable daily result becomes visible.
+    const stagedCounts: any[] = (tx as any).performanceEvidenceStagingBatch.groupBy
+      ? await (tx as any).performanceEvidenceStagingBatch.groupBy({
+          by: ['kpiCode'],
+          where: { stagingKey, status: 'STAGED' },
+          _sum: { rowCount: true },
+        })
+      : [];
+    const stagedByCode = new Map<string, number>(stagedCounts.map((row: any) => [String(row.kpiCode), Number(row._sum?.rowCount ?? 0)]));
+    for (const [code, expected] of expectedEvidenceCount.entries()) {
+      const staged = stagedByCode.get(code) ?? 0;
+      if (staged !== expected) {
+        const err: any = new Error(`EVIDENCE_COUNT_MISMATCH:${code}:${staged}:${expected}`);
+        err.code = 'EVIDENCE_COUNT_MISMATCH';
+        throw err;
+      }
+    }
+    const unexpectedCodes = [...stagedByCode.keys()].filter((code) => !expectedEvidenceCount.has(code));
+    if (unexpectedCodes.length > 0) {
+      const err: any = new Error(`EVIDENCE_STAGING_ORPHAN:${unexpectedCodes.join(',')}`);
+      err.code = 'EVIDENCE_STAGING_ORPHAN';
+      throw err;
+    }
+
     const existing = await tx.employeePerformanceDailyResult.findFirst({
       where: { identityHash, companyId: input.ctx.companyId, branchId: input.ctx.branchId, isCurrent: true },
       select: { id: true, revision: true, sourceFingerprint: true, status: true },
@@ -200,9 +426,13 @@ export class EmployeeDailyPerformanceCalculator {
     const retryAfterError = existing?.status === 'ERROR';
     const fingerprint = mapped.fingerprint;
     if (existing && existing.sourceFingerprint === fingerprint) {
+      await this.abortStagingWithinTransaction(tx, stagingKey);
+      await this.upsertEmployeeOutcomeWithinTransaction(tx, input, window.dateKey, 'UNCHANGED', null, existing.id);
       return { outcome: 'UNCHANGED', resultId: existing.id, revision: existing.revision, status: 'UNCHANGED', sourceFingerprint: fingerprint };
     }
     if (existing && !input.recalculate && !retryAfterError) {
+      await this.abortStagingWithinTransaction(tx, stagingKey);
+      await this.upsertEmployeeOutcomeWithinTransaction(tx, input, window.dateKey, 'SOURCE_CHANGED', null, existing.id);
       return { outcome: 'SOURCE_CHANGED_REQUIRES_RECALCULATION', resultId: existing.id, revision: existing.revision, status: 'SOURCE_CHANGED', sourceFingerprint: fingerprint };
     }
     // Transactional ownership/fencing: stale workers must never persist after ownership transfer/loss.
@@ -220,7 +450,7 @@ export class EmployeeDailyPerformanceCalculator {
     if (existing) {
       await tx.employeePerformanceDailyResult.update({
         where: { id: existing.id },
-        data: { isCurrent: false, status: 'SUPERSEDED', updatedAt: new Date() },
+        data: { isCurrent: false, status: 'SUPERSEDED', updatedAt: lifecycleAt },
       });
     }
     const revision = existing ? existing.revision + 1 : 1;
@@ -294,22 +524,31 @@ export class EmployeeDailyPerformanceCalculator {
         informationalKpiCount: mapped.informationalKpiCount,
         totalEvidenceCount: mapped.totalEvidenceCount,
         exclusionCount: mapped.exclusionCount,
-        calculatedAt: new Date(),
+        calculatedAt: lifecycleAt,
         calculatedByType: input.triggerType,
         calculatedByUserId: input.userId ?? null,
         businessTimezone,
         sourceWindowStart: mapped.sourceWindowStart,
         sourceWindowEnd: mapped.sourceWindowEnd,
         sourceFingerprint: fingerprint,
+        snapshotAt: prepared.snapshotAt,
         recalculationReason: input.recalculationReason ?? null,
         supersedesId: existing?.id ?? null,
       },
       select: { id: true, revision: true, status: true, sourceFingerprint: true },
     });
+    await this.upsertEmployeeOutcomeWithinTransaction(
+      tx,
+      input,
+      window.dateKey,
+      created.status,
+      created.status === 'ERROR' ? text(mapped.statusReason || mapped.errorDetail, 100) : null,
+      created.id,
+    );
     // KPI snapshots and evidence are written in the same transaction as the header.
-    // Evidence references carry both FKs explicitly; no old child row is ever deleted.
-    // Evidence is persisted in bounded chunks to avoid giant nested-create payloads.
-    const EVIDENCE_PERSIST_BATCH = 500;
+    // One bounded staging batch is read at a time; no full evidence array or second
+    // full-size mapped array is created. Consumption status is guarded in this transaction.
+    let persistedEvidenceCount = 0;
     for (let index = 0; index < kpiCreate.length; index += 1) {
       const kpiRow = await tx.employeePerformanceDailyKpiResult.create({
         data: {
@@ -319,15 +558,50 @@ export class EmployeeDailyPerformanceCalculator {
         select: { id: true },
       });
       const kpiCode = String(mapped.kpis[index]?.kpi?.code || 'UNKNOWN');
-      const staged = stagedEvidence.get(kpiCode);
-      const evidenceSource = staged ? { evidence: staged } : mapped.kpis[index];
-      const evidenceRows = this.evidenceRows(evidenceSource, created.id, input.ctx.companyId)
-        .map((r: any) => ({ ...r, dailyKpiResultId: kpiRow.id }));
-      if (staged) stagedEvidence.delete(kpiCode);
-      for (let i = 0; i < evidenceRows.length; i += EVIDENCE_PERSIST_BATCH) {
-        const chunk = evidenceRows.slice(i, i + EVIDENCE_PERSIST_BATCH);
-        if (chunk.length > 0) await tx.employeePerformanceEvidenceReference.createMany({ data: chunk });
+      if (truncatedKpiCodes.has(kpiCode)) continue;
+      for (;;) {
+        const batches: any[] = await tx.performanceEvidenceStagingBatch.findMany({
+          where: { stagingKey, kpiCode, status: 'STAGED' },
+          orderBy: [{ batchIndex: 'asc' }],
+          take: PERFORMANCE_DAILY_EVIDENCE_STAGE_READ_LIMIT,
+          select: { id: true, batchIndex: true, rowCount: true, payloadJson: true, payloadHash: true },
+        });
+        if (batches.length === 0) break;
+        for (const batch of batches) {
+          const payload = JSON.parse(batch.payloadJson);
+          if (!Array.isArray(payload) || payload.length !== Number(batch.rowCount)) {
+            const err: any = new Error(`EVIDENCE_STAGING_PAYLOAD_INVALID:${kpiCode}:${batch.batchIndex}`);
+            err.code = 'EVIDENCE_STAGING_PAYLOAD_INVALID';
+            throw err;
+          }
+          if (String(batch.payloadHash || '') !== evidencePayloadHash(payload)) {
+            const err: any = new Error(`EVIDENCE_STAGING_HASH_MISMATCH:${kpiCode}:${batch.batchIndex}`);
+            err.code = 'EVIDENCE_STAGING_HASH_MISMATCH';
+            throw err;
+          }
+          const rows = this.evidenceRows({ evidence: payload }, created.id, input.ctx.companyId)
+            .map((r: any) => ({ ...r, dailyKpiResultId: kpiRow.id }));
+          for (let i = 0; i < rows.length; i += PERFORMANCE_DAILY_EVIDENCE_PERSIST_BATCH) {
+            const chunk = rows.slice(i, i + PERFORMANCE_DAILY_EVIDENCE_PERSIST_BATCH);
+            if (chunk.length > 0) await tx.employeePerformanceEvidenceReference.createMany({ data: chunk });
+            persistedEvidenceCount += chunk.length;
+          }
+        }
+        const consumed = await tx.performanceEvidenceStagingBatch.updateMany({
+          where: { id: { in: batches.map((b) => b.id) }, status: 'STAGED' },
+          data: { status: 'COMMITTED', consumedAt: lifecycleAt, updatedAt: lifecycleAt },
+        });
+        if ((consumed as any).count !== batches.length) {
+          const err: any = new Error('EVIDENCE_STAGING_CONCURRENT_CONSUMPTION');
+          err.code = 'EVIDENCE_STAGING_CONCURRENT_CONSUMPTION';
+          throw err;
+        }
       }
+    }
+    if (persistedEvidenceCount !== mapped.totalEvidenceCount) {
+      const err: any = new Error(`EVIDENCE_PERSIST_COUNT_MISMATCH:${persistedEvidenceCount}:${mapped.totalEvidenceCount}`);
+      err.code = 'EVIDENCE_PERSIST_COUNT_MISMATCH';
+      throw err;
     }
     return {
       outcome: mapped.status === 'ERROR' ? 'ERROR' : 'CALCULATED',

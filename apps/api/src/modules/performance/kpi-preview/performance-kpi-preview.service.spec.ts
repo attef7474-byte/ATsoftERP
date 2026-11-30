@@ -3,9 +3,11 @@ import { Prisma } from '@prisma/client';
 import { PerformanceKpiPreviewService } from './performance-kpi-preview.service';
 import { aggregateFactor, availabilityFactor, idealRatePerHour, oeeProduct, performanceFactor, qualityFactor } from '../../factory/production-analytics/oee-formula.util';
 import { deriveRunTotals } from '../../factory/production-runs/production-runs.util';
+import { truncatedEvidenceFingerprint } from '../daily/performance-daily.util';
 
 describe('PerformanceKpiPreviewService', () => {
   const prisma: any = {
+    $queryRawUnsafe: jest.fn(),
     performanceKpiDefinition: { findFirst: jest.fn() },
     performanceProfileKpiEligibility: { findFirst: jest.fn() },
     operationalPerson: { findFirst: jest.fn() },
@@ -19,7 +21,11 @@ describe('PerformanceKpiPreviewService', () => {
   const ctx: any = { companyId: 'c1', branchId: 'b1' };
   let service: PerformanceKpiPreviewService;
 
-  beforeEach(() => { jest.resetAllMocks(); service = new PerformanceKpiPreviewService(prisma, contextService); });
+  beforeEach(() => {
+    jest.resetAllMocks();
+    prisma.$queryRawUnsafe.mockResolvedValue([{ snapshotAt: new Date('2026-01-31T23:59:59.999Z') }]);
+    service = new PerformanceKpiPreviewService(prisma, contextService);
+  });
 
   const baseDto = { operationalPersonId: 'p1', kpiCode: 'MAINT_RESPONSE_TIME_AVG', dateFrom: '2026-01-01T00:00:00.000Z', dateTo: '2026-01-31T23:59:59.999Z' };
 
@@ -188,7 +194,10 @@ describe('PerformanceKpiPreviewService', () => {
     expect(res.dataQuality.issues).toContain('evidenceHardMaxExceeded');
     expect(res.evidenceComplete).toBe(false);
     expect(res.evidenceTruncated).toBe(true);
-    expect(res.evidenceFingerprint?.count).toBe(4);
+    // Refused streams publish no evidence; the fingerprint must canonicalize the empty set,
+    // not expose a partially read prefix or the over-limit count.
+    expect(res.evidenceFingerprint).toEqual(truncatedEvidenceFingerprint());
+    expect(res.evidenceFingerprint?.count).toBe(0);
     expect(abort).toHaveBeenCalledTimes(1);
   });
 

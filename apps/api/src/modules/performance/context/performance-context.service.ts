@@ -32,11 +32,11 @@ export class PerformanceContextService {
     })[0];
   }
 
-  private async resolveProfile(companyId: string, effectiveAt: Date, jobTitleId: string | null, maintenanceRole: string | null, operationalCategory: string | null, isCurrentRequest = false): Promise<ResolvedProfile> {
+  private async resolveProfile(companyId: string, effectiveAt: Date, jobTitleId: string | null, maintenanceRole: string | null, operationalCategory: string | null, isCurrentRequest = false, db: any = this.prisma): Promise<ResolvedProfile> {
     const window = this.effectiveWindow(effectiveAt);
     const baseWhere: any = { companyId, deletedAt: null, isActive: true, status: 'ACTIVE', ...window, performanceProfile: { deletedAt: null } };
     const pick = async (where: any) => {
-      const mapping = await this.prisma.performanceProfileMapping.findFirst({
+      const mapping = await db.performanceProfileMapping.findFirst({
         where: { ...baseWhere, ...where },
         orderBy: [{ priority: 'asc' }, { effectiveFrom: 'desc' }],
         include: { performanceProfile: { select: { id: true, code: true, name: true, nameAr: true, nameEn: true, category: true, isActive: true } } },
@@ -73,12 +73,12 @@ export class PerformanceContextService {
     return null;
   }
 
-  async resolve(operationalPersonId: string, ctx: ActiveOperationalContext, effectiveAtInput?: string | Date) {
+  async resolve(operationalPersonId: string, ctx: ActiveOperationalContext, effectiveAtInput?: string | Date, db: any = this.prisma) {
     const effectiveAt = effectiveAtInput ? new Date(effectiveAtInput) : new Date();
     if (Number.isNaN(effectiveAt.getTime())) throw new NotFoundException({ messageKey: 'validation.invalidDate', message: 'Invalid effectiveAt' });
     const historical = effectiveAtInput !== undefined && effectiveAtInput !== null;
 
-    const person = await this.prisma.operationalPerson.findFirst({
+    const person = await db.operationalPerson.findFirst({
       where: { id: operationalPersonId },
       select: { id: true, code: true, name: true, category: true, isActive: true },
     });
@@ -86,7 +86,7 @@ export class PerformanceContextService {
 
     const window = this.effectiveWindow(effectiveAt);
     const assignmentStatusFilter = historical ? {} : { status: 'ACTIVE' };
-    const assignments = await this.prisma.operationalPersonAssignment.findMany({
+    const assignments = await db.operationalPersonAssignment.findMany({
       where: { personnelId: operationalPersonId, companyId: ctx.companyId, branchId: ctx.branchId, deletedAt: null, ...assignmentStatusFilter, ...window },
       include: {
         department: { select: { id: true, code: true, name: true } },
@@ -106,7 +106,7 @@ export class PerformanceContextService {
       orderBy: { effectiveFrom: 'desc' },
     });
 
-    const currentAssignment = this.pickCurrentAssignment(assignments);
+    const currentAssignment: any = this.pickCurrentAssignment(assignments as any[]);
     // tenant isolation: if person exists but no assignment in this company/branch context, do not leak - return not found in context
     if (!currentAssignment) {
       throw new NotFoundException({ messageKey: 'performance.contextNotFound', message: 'Employee performance context not found in active context' });
@@ -115,24 +115,24 @@ export class PerformanceContextService {
     const supervisorLink = currentAssignment.supervisorAssignments?.[0];
     const supervisorPerson = supervisorLink?.supervisorAssignment?.person ?? null;
 
-    const maintenancePersonnel = await this.prisma.maintenancePersonnel.findFirst({
+    const maintenancePersonnel = await db.maintenancePersonnel.findFirst({
       where: { operationalPersonId, isActive: true },
       select: { id: true, role: true, specialty: true, isActive: true },
     });
 
-    const responsibilities = maintenancePersonnel ? await this.prisma.machineResponsibilityAssignment.findMany({
+    const responsibilities = maintenancePersonnel ? await db.machineResponsibilityAssignment.findMany({
       where: { maintenancePersonnelId: maintenancePersonnel.id, status: 'ACTIVE', startDate: { lte: effectiveAt }, OR: [{ endDate: null }, { endDate: { gt: effectiveAt } }] },
       include: { machine: { select: { id: true, code: true, name: true } } },
       orderBy: [{ isPrimary: 'desc' }, { startDate: 'desc' }],
     }) : [];
 
-    const productionAssignment = await this.prisma.productionShiftAssignment.findFirst({
+    const productionAssignment = await db.productionShiftAssignment.findFirst({
       where: { operationalPersonId, companyId: ctx.companyId, branchId: ctx.branchId, deletedAt: null, ...(historical ? {} : { status: 'ACTIVE' }), effectiveFrom: { lte: effectiveAt }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: effectiveAt } }] },
       include: { shift: { select: { id: true, code: true, name: true } } },
       orderBy: [{ isPrimary: 'desc' }, { effectiveFrom: 'desc' }],
     });
 
-    const profile = await this.resolveProfile(ctx.companyId, effectiveAt, currentAssignment.jobTitleId ?? null, maintenancePersonnel?.role ?? null, person.category ?? null, !historical);
+    const profile = await this.resolveProfile(ctx.companyId, effectiveAt, currentAssignment.jobTitleId ?? null, maintenancePersonnel?.role ?? null, person.category ?? null, !historical, db);
 
     return {
       employee: { id: person.id, code: person.code, name: person.name, category: person.category, isActive: person.isActive },
@@ -151,7 +151,7 @@ export class PerformanceContextService {
         role: maintenancePersonnel.role,
         specialty: maintenancePersonnel.specialty,
         isActive: maintenancePersonnel.isActive,
-        machineResponsibilities: responsibilities.map((r) => ({ id: r.id, scopeType: r.scopeType, isPrimary: r.isPrimary, responsibilityRole: r.responsibilityRole, startDate: r.startDate, endDate: r.endDate, status: r.status, machine: r.machine ? { id: r.machine.id, code: r.machine.code, name: r.machine.name } : null })),
+        machineResponsibilities: responsibilities.map((r: any) => ({ id: r.id, scopeType: r.scopeType, isPrimary: r.isPrimary, responsibilityRole: r.responsibilityRole, startDate: r.startDate, endDate: r.endDate, status: r.status, machine: r.machine ? { id: r.machine.id, code: r.machine.code, name: r.machine.name } : null })),
       } : null,
       production: productionAssignment ? {
         id: productionAssignment.id,

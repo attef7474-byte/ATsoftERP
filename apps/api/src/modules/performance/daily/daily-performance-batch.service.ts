@@ -6,11 +6,12 @@ import { PrismaService } from '../../../common/prisma/prisma.service';
 import { AuditService } from '../../audit/audit.service';
 import { ActiveOperationalContext } from '../../../common/operational-context/operational-context.types';
 import { PerformanceContextService } from '../context/performance-context.service';
-import { EmployeeDailyPerformanceCalculator, DailyCalculationInput, DailyCalculationOutcome } from './employee-performance-daily-calculator.service';
+import { EmployeeDailyPerformanceCalculator, DailyCalculationInput, DailyCalculationOutcome, PreparedDailyCalculation } from './employee-performance-daily-calculator.service';
 import {
   PERFORMANCE_DAILY_ENGINE_VERSION,
   PERFORMANCE_DAILY_MAX_BATCH,
   PERFORMANCE_DAILY_MAX_BACKFILL_DAYS,
+  PERFORMANCE_DAILY_MAX_RETRY_ATTEMPTS,
 } from './performance-daily.constants';
 import { acquirePerformanceDailyBoundary, clientRequestHash, daysBetweenInclusive, parsePerformanceDate, resolveBusinessTimezone, runRequestHash } from './performance-daily.util';
 import { resolveEligibleEmployeeIds, detectIntradayAssignmentChanges } from './performance-eligibility.util';
@@ -30,9 +31,12 @@ export interface DailyRunInput {
   requestedRevisionWasStale?: boolean;
   /** Preserved historical timezone for deterministic recalculation; validated if provided. */
   businessTimezone?: string;
+  /** P4-FINAL-03: retry only durable failed employee outcomes from an owned prior run. */
+  retryOfRunId?: string;
+  retryFailedOnly?: boolean;
 }
 
-const MAX_RETRY_ATTEMPTS = 5;
+const MAX_RETRY_ATTEMPTS = PERFORMANCE_DAILY_MAX_RETRY_ATTEMPTS;
 const FATAL_CODES = new Set(['P1001', 'P1002', 'P1017', 'P2024', 'P2034', 'RUN_OWNERSHIP_LOST', 'HEARTBEAT_RENEWAL_FAILED']);
 const isFatal = (e: any) => FATAL_CODES.has(String(e?.code || '')) || /transaction is aborted|connection to server|connection was closed/i.test(String(e?.message || ''));
 
@@ -44,6 +48,15 @@ export class DailyPerformanceBatchService {
     private contextService: PerformanceContextService,
     private audit: AuditService,
   ) {}
+
+  /** DB-authoritative lifecycle time; host clocks never fence a distributed run. */
+  private async dbNow(db: Prisma.TransactionClient | any = this.prisma): Promise<Date> {
+    const rows: any[] = await db.$queryRawUnsafe('SELECT SYSUTCDATETIME() AS value');
+    const raw = rows?.[0]?.value;
+    const parsed = raw instanceof Date ? raw : new Date(raw);
+    if (Number.isNaN(parsed.getTime())) throw new Error('SERVER_TIME_UNAVAILABLE');
+    return parsed;
+  }
 
   private async resolveTimezone(input: DailyRunInput): Promise<string> {
     // Historical preservation: caller may supply an already-stored valid timezone (e.g. recalculation).
@@ -104,6 +117,139 @@ export class DailyPerformanceBatchService {
     return false;
   }
 
+  /** P4-FINAL-03: exact, DB-backed attempt allocation. No clientRequestId prefix authority. */
+  private async allocateRetry(
+    tx: Prisma.TransactionClient,
+    input: DailyRunInput,
+    failedRun: any,
+    baseRunData: any,
+    rootRequestKeyHash: string,
+  ): Promise<{ kind: 'existing'; run: any } | { kind: 'exhausted'; run: any } | { kind: 'allocated'; data: any } | null> {
+    const ownAttempt = await tx.performanceDailyRetryAttempt.findUnique({ where: { runId: failedRun.id } }).catch(() => null);
+    const parentRunId = ownAttempt?.parentRunId ?? failedRun.id;
+    const attempts = await tx.performanceDailyRetryAttempt.findMany({
+      where: { companyId: input.ctx.companyId, branchId: input.ctx.branchId, parentRunId },
+      orderBy: [{ attemptNumber: 'desc' }],
+      take: MAX_RETRY_ATTEMPTS,
+    });
+    const latest = attempts[0] ?? null;
+    if (latest && ['COMPLETED', 'RUNNING', 'PENDING', 'ALLOCATED'].includes(String(latest.status))) {
+      const run = await tx.performanceCalculationRun.findFirst({
+        where: { id: latest.runId, companyId: input.ctx.companyId, branchId: input.ctx.branchId },
+        select: { id: true, status: true },
+      });
+      const activeRunStatus = run ? String(run.status) : null;
+      // Attempt status alone is not authority. A run that already failed or disappeared must
+      // not block the next bounded attempt; close the stale attempt row explicitly.
+      if (run && ['COMPLETED', 'RUNNING', 'PENDING'].includes(activeRunStatus!) && ['COMPLETED', 'RUNNING', 'PENDING'].includes(String(latest.status))) {
+        return { kind: 'existing', run };
+      }
+      await tx.performanceDailyRetryAttempt.updateMany({
+        where: { id: latest.id, status: { in: ['COMPLETED', 'RUNNING', 'PENDING', 'ALLOCATED'] } },
+        data: { status: 'FAILED', completedAt: await this.dbNow(tx) },
+      }).catch(() => undefined);
+    }
+    if (attempts.length >= MAX_RETRY_ATTEMPTS) return { kind: 'exhausted', run: failedRun };
+    const attemptNumber = Number(latest?.attemptNumber ?? 0) + 1;
+    const previousRunId = String(latest?.runId ?? failedRun.id);
+    const previousAttemptNumber = Number(latest?.attemptNumber ?? 0);
+    const ownMetadata: any = ownAttempt?.metadataJson ? (() => { try { return JSON.parse(ownAttempt.metadataJson); } catch { return null; } })() : null;
+    const parentClientRequestId = ownMetadata?.parentClientRequestId != null
+      ? String(ownMetadata.parentClientRequestId)
+      : String(baseRunData.clientRequestId);
+    // Original trigger/dates are preserved from the owned parent run, not from the retry request.
+    const originalTriggerType = String(baseRunData.triggerType || input.triggerType);
+    const baseScope: any = (() => { try { return JSON.parse(baseRunData.metadataJson || '{}'); } catch { return {}; } })();
+    const runId = randomUUID();
+    // Derivation is tenant-safe and replay-safe: run IDs are globally unique, so two tenants
+    // reusing one external clientRequestId cannot collide on a retry attempt row.
+    const retryClientRequestId = `${this.INTERNAL_RETRY_PREFIX}${parentRunId}:attempt:${attemptNumber}`;
+    const retryRequestKeyHash = runRequestHash(input.ctx, input.dateKeys, originalTriggerType, {
+      ...baseScope,
+      retryAttempt: attemptNumber,
+      parentRunId,
+      previousRunId,
+      attemptRunId: runId,
+    });
+    const existingRetry = await tx.performanceCalculationRun.findUnique({ where: { requestKeyHash: retryRequestKeyHash } });
+    if (existingRetry) return { kind: 'existing', run: existingRetry };
+    const metadata = {
+      ...baseScope,
+      retryAttempt: attemptNumber,
+      maxRetryAttempts: MAX_RETRY_ATTEMPTS,
+      parentRunId,
+      parentClientRequestId,
+      parentRequestKeyHash: rootRequestKeyHash,
+      previousAttemptRunId: previousRunId,
+      previousAttemptNumber,
+      attemptRunId: runId,
+      originalTriggerType,
+      retryTriggerType: input.triggerType,
+      retryReason: 'PRIOR_ATTEMPT_FAILED_OR_INCOMPLETE',
+    };
+    await tx.performanceDailyRetryAttempt.create({
+      data: {
+        companyId: input.ctx.companyId,
+        branchId: input.ctx.branchId,
+        parentRunId,
+        previousRunId,
+        runId,
+        attemptNumber,
+        requestKeyHash: retryRequestKeyHash,
+        clientRequestId: retryClientRequestId,
+        status: 'ALLOCATED',
+        metadataJson: JSON.stringify(metadata),
+      },
+    });
+    return {
+      kind: 'allocated',
+      data: {
+        ...baseRunData,
+        triggerType: originalTriggerType,
+        id: runId,
+        requestKeyHash: retryRequestKeyHash,
+        clientRequestId: retryClientRequestId,
+        clientRequestHash: clientRequestHash(input.ctx, originalTriggerType, retryClientRequestId),
+        metadataJson: JSON.stringify(metadata),
+      },
+    };
+  }
+
+  private async recordEmployeeOutcome(
+    runId: string,
+    input: DailyRunInput,
+    dateKey: string,
+    employeeId: string,
+    status: string,
+    errorCode: string | null,
+    resultId: string | null,
+    attempts: number,
+  ) {
+    await this.prisma.performanceDailyEmployeeOutcome.upsert({
+      where: { runId_operationalPersonId_dateKey: { runId, operationalPersonId: employeeId, dateKey } },
+      create: {
+        runId,
+        companyId: input.ctx.companyId,
+        branchId: input.ctx.branchId,
+        operationalPersonId: employeeId,
+        dateKey,
+        status,
+        errorCode,
+        resultId,
+        retryable: status === 'ERROR',
+        attempts,
+      },
+      update: { status, errorCode, resultId, retryable: status === 'ERROR', attempts },
+    });
+  }
+
+  private async updateRetryAttemptStatus(runId: string, status: 'RUNNING' | 'COMPLETED' | 'RETRY_REQUIRED' | 'FAILED'): Promise<void> {
+    await this.prisma.performanceDailyRetryAttempt.updateMany({
+      where: { runId },
+      data: { status, completedAt: status === 'RUNNING' ? null : await this.dbNow() },
+    });
+  }
+
   private auditAction(triggerType: string) {
     if (triggerType === 'SCHEDULED') return 'PERFORMANCE_DAILY_SCHEDULED_CALCULATE';
     if (triggerType === 'BACKFILL') return 'PERFORMANCE_DAILY_BACKFILL';
@@ -113,31 +259,75 @@ export class DailyPerformanceBatchService {
 
 
   async recoverStaleRuns(olderThanMinutes = 120) {
-    const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000);
-    const stale = await this.prisma.performanceCalculationRun.findMany({
-      where: {
-        status: 'RUNNING',
-        OR: [
-          { heartbeatAt: { lt: cutoff } },
-          { heartbeatAt: null, startedAt: { lt: cutoff } },
-        ],
-      },
-      select: { id: true, companyId: true, branchId: true, claimToken: true },
-      take: 100,
-    });
+    // DB-authoritative cutoff: host clocks must never decide which live worker is stale.
+    const stale: Array<{ id: string; claimToken: string | null }> = await this.prisma.$queryRaw`
+      DECLARE @cutoff datetime2 = DATEADD(MINUTE, -${olderThanMinutes}, SYSUTCDATETIME());
+      SELECT TOP (100) [id], [claimToken]
+      FROM [dbo].[performance_calculation_runs]
+      WHERE [status] = 'RUNNING'
+        AND ([heartbeatAt] < @cutoff OR ([heartbeatAt] IS NULL AND [startedAt] < @cutoff))
+      ORDER BY [startedAt] ASC;
+    `;
     let recovered = 0;
     for (const run of stale) {
-      const res = await this.prisma.performanceCalculationRun.updateMany({
-        where: { id: run.id, status: 'RUNNING', claimToken: run.claimToken ?? undefined, OR: [{ heartbeatAt: { lt: cutoff } }, { heartbeatAt: null, startedAt: { lt: cutoff } }] },
-        data: { status: 'FAILED', completedAt: new Date(), recoveredAt: new Date(), recoveryReason: 'STALE_HEARTBEAT', errorSummary: 'Interrupted RUNNING run recovered by stale-heartbeat policy; retry required.' },
-      }).catch(() => ({ count: 0 }));
-      if ((res as any).count > 0) recovered += 1;
+      const res: Array<{ count: number }> = await this.prisma.$queryRaw`
+        DECLARE @cutoff datetime2 = DATEADD(MINUTE, -${olderThanMinutes}, SYSUTCDATETIME());
+        DECLARE @now datetime2 = SYSUTCDATETIME();
+        UPDATE [dbo].[performance_calculation_runs]
+        SET [status] = 'FAILED',
+            [completedAt] = @now,
+            [recoveredAt] = @now,
+            [recoveryReason] = 'STALE_HEARTBEAT',
+            [errorSummary] = 'Interrupted RUNNING run recovered by stale-heartbeat policy; retry required.'
+        WHERE [id] = ${run.id}
+          AND [status] = 'RUNNING'
+          AND [claimToken] = ${run.claimToken}
+          AND ([heartbeatAt] < @cutoff OR ([heartbeatAt] IS NULL AND [startedAt] < @cutoff));
+        SELECT @@ROWCOUNT AS [count];
+      `;
+      if (Number(res[0]?.count ?? 0) > 0) {
+        recovered += 1;
+        await this.updateRetryAttemptStatus(run.id, 'FAILED').catch(() => undefined);
+      }
     }
     return { recovered, scanned: stale.length };
   }
   async run(input: DailyRunInput) {
     const businessTimezone = await this.resolveTimezone(input);
     this.validate(input, businessTimezone);
+    // Restart safety: evidence staged by an interrupted process cannot be consumed by a later run.
+    if (typeof this.calculator.cleanupAbandonedStaging === 'function') await this.calculator.cleanupAbandonedStaging();
+    let retryBase: any = null;
+    if (input.retryFailedOnly || input.retryOfRunId) {
+      if (!input.retryOfRunId) throw new BadRequestException({ messageKey: 'performance.retryRunRequired' });
+      retryBase = await this.prisma.performanceCalculationRun.findFirst({
+        where: { id: input.retryOfRunId, companyId: input.ctx.companyId, branchId: input.ctx.branchId },
+        select: {
+          id: true, requestKeyHash: true, clientRequestId: true, clientRequestHash: true,
+          companyId: true, branchId: true, periodType: true, performanceDate: true,
+          dateFrom: true, dateTo: true, businessTimezone: true, triggerType: true,
+          triggeredByUserId: true, engineVersion: true, metadataJson: true, status: true,
+        },
+      });
+      if (!retryBase) throw new BadRequestException({ messageKey: 'performance.runNotFoundInContext' });
+      // A retry may only follow a failed/incomplete run, and only from the latest attempt in its lineage.
+      if (!['FAILED', 'COMPLETED_WITH_ERRORS'].includes(String(retryBase.status))) {
+        throw new BadRequestException({ messageKey: 'performance.retryNotAllowed' });
+      }
+      const priorAttempt = await this.prisma.performanceDailyRetryAttempt.findUnique({ where: { runId: retryBase.id } }).catch(() => null);
+      const parentRunId = priorAttempt?.parentRunId ?? retryBase.id;
+      const lineage = await this.prisma.performanceDailyRetryAttempt.findMany({
+        where: { companyId: input.ctx.companyId, branchId: input.ctx.branchId, parentRunId },
+        orderBy: [{ attemptNumber: 'desc' }],
+      });
+      const latest = lineage[0];
+      if (latest && latest.runId !== retryBase.id) {
+        throw new BadRequestException({ messageKey: 'performance.retryRequiresLatestAttempt' });
+      }
+      if (latest && ['COMPLETED', 'RUNNING', 'PENDING'].includes(String(latest.status))) {
+        throw new BadRequestException({ messageKey: 'performance.retryNotAllowed' });
+      }
+    }
     const first = parsePerformanceDate(input.dateKeys[0], businessTimezone);
     const last = parsePerformanceDate(input.dateKeys[input.dateKeys.length - 1], businessTimezone);
     const scope = {
@@ -153,6 +343,7 @@ export class DailyPerformanceBatchService {
     };
     const requestKeyHash = runRequestHash(input.ctx, input.dateKeys, input.triggerType, scope);
     const effectiveClientRequestId = input.clientRequestId || requestKeyHash;
+    const startedAt = await this.dbNow();
     const baseRunData = {
       companyId: input.ctx.companyId,
       branchId: input.ctx.branchId,
@@ -167,79 +358,77 @@ export class DailyPerformanceBatchService {
       triggerType: input.triggerType,
       triggeredByUserId: input.userId ?? null,
       engineVersion: PERFORMANCE_DAILY_ENGINE_VERSION,
-      startedAt: new Date(),
+      startedAt,
       metadataJson: JSON.stringify({ ...scope, businessTimezone }),
     };
 
-    let effectiveRequestKeyHash = requestKeyHash;
-    let effectiveBaseRunData = baseRunData;
+    // A selective retry starts from the owned prior run's logical identity so the durable
+    // lineage is resolved from the database, not from a newly invented request key.
+    let effectiveRequestKeyHash = retryBase?.requestKeyHash ?? requestKeyHash;
+    let effectiveBaseRunData: any = retryBase ? {
+      companyId: retryBase.companyId,
+      branchId: retryBase.branchId,
+      requestKeyHash: retryBase.requestKeyHash,
+      clientRequestId: retryBase.clientRequestId,
+      clientRequestHash: retryBase.clientRequestHash,
+      periodType: retryBase.periodType,
+      performanceDate: retryBase.performanceDate,
+      dateFrom: retryBase.dateFrom,
+      dateTo: retryBase.dateTo,
+      businessTimezone: retryBase.businessTimezone,
+      triggerType: retryBase.triggerType,
+      triggeredByUserId: input.userId ?? retryBase.triggeredByUserId,
+      engineVersion: retryBase.engineVersion,
+      startedAt,
+      metadataJson: retryBase.metadataJson,
+    } : baseRunData;
     try {
       const claimed = await this.prisma.$transaction(async (tx) => {
         await acquirePerformanceDailyBoundary(tx, input.ctx, input.dateKeys.join(','));
-        if (input.clientRequestId) {
+        if (input.clientRequestId && !retryBase) {
           const conflict = await tx.performanceCalculationRun.findFirst({
             where: { companyId: input.ctx.companyId, branchId: input.ctx.branchId, clientRequestId: input.clientRequestId, triggerType: input.triggerType, requestKeyHash: { not: requestKeyHash } },
             select: { id: true, requestKeyHash: true },
           });
           if (conflict) throw new ConflictException({ messageKey: 'performance.conflictingRequestIdentity', message: 'clientRequestId already used with a different request payload' });
         }
-        const existing = await tx.performanceCalculationRun.findUnique({ where: { requestKeyHash } });
+        // Selective retries reuse the owned parent run's exact request identity; a fresh
+        // request key must never be used to locate a prior lineage row.
+        const existing = await tx.performanceCalculationRun.findUnique({ where: { requestKeyHash: effectiveRequestKeyHash } });
         if (existing) {
           if (['COMPLETED', 'RUNNING', 'PENDING'].includes(String(existing.status))) {
             return { kind: 'existing' as const, run: existing };
           }
-          // FAILED/COMPLETED_WITH_ERRORS: allow bounded retry with a new request key, preserving history.
-          const parentClientRequestId = baseRunData.clientRequestId;
-          const priorRetryCount = await tx.performanceCalculationRun.count({
-            where: {
-              companyId: input.ctx.companyId, branchId: input.ctx.branchId, triggerType: input.triggerType,
-              clientRequestId: { startsWith: `${this.INTERNAL_RETRY_PREFIX}${parentClientRequestId}:attempt:` },
-            },
-          });
-          if (priorRetryCount >= MAX_RETRY_ATTEMPTS) return { kind: 'existing' as const, run: existing };
-          const previousAttemptRunId = existing.id;
-          const previousAttemptNumber = (() => { try { return Number(JSON.parse(existing.metadataJson || '{}').retryAttempt ?? 0); } catch { return 0; } })();
-          let allocatedRetry: any = null;
-          for (let attempt = Math.max(1, priorRetryCount + 1, previousAttemptNumber + 1); attempt <= MAX_RETRY_ATTEMPTS; attempt++) {
-            const retryClientRequestId = `${this.INTERNAL_RETRY_PREFIX}${parentClientRequestId}:attempt:${attempt}`;
-            const retryRequestKeyHash = runRequestHash(input.ctx, input.dateKeys, input.triggerType, { ...scope, retryAttempt: attempt, parentClientRequestId, previousAttemptRunId });
-            const existingRetry = await tx.performanceCalculationRun.findUnique({ where: { requestKeyHash: retryRequestKeyHash } });
-            if (existingRetry) { allocatedRetry = { kind: 'existing' as const, run: existingRetry }; break; }
-            effectiveRequestKeyHash = retryRequestKeyHash;
-            effectiveBaseRunData = {
-              ...baseRunData,
-              requestKeyHash: retryRequestKeyHash,
-              clientRequestId: retryClientRequestId,
-              clientRequestHash: clientRequestHash(input.ctx, input.triggerType, retryClientRequestId),
-              metadataJson: JSON.stringify({
-                ...scope,
-                businessTimezone,
-                retryAttempt: attempt,
-                maxRetryAttempts: MAX_RETRY_ATTEMPTS,
-                previousAttemptRunId,
-                previousAttemptNumber,
-                parentClientRequestId,
-                parentRequestKeyHash: requestKeyHash,
-                retryReason: 'PRIOR_ATTEMPT_FAILED_OR_INCOMPLETE',
-              }),
-            };
-            allocatedRetry = null;
-            break;
-          }
-          if (allocatedRetry) return allocatedRetry;
+          // FAILED/COMPLETED_WITH_ERRORS: allocate a bounded retry from persisted exact lineage.
+          const retry = await this.allocateRetry(tx, input, existing, effectiveBaseRunData, effectiveRequestKeyHash);
+          if (!retry) return { kind: 'existing' as const, run: existing };
+          if (retry.kind === 'existing') return retry;
+          if (retry.kind === 'exhausted') return retry;
+          effectiveRequestKeyHash = retry.data.requestKeyHash;
+          effectiveBaseRunData = retry.data;
         }
         const claimToken = randomUUID();
         const ownerInstanceId = `${hostname()}:${process.pid}`;
-        const run = await tx.performanceCalculationRun.create({ data: { ...effectiveBaseRunData, status: 'RUNNING', claimToken, ownerInstanceId, heartbeatAt: new Date() } });
+        const claimAt = await this.dbNow(tx);
+        const run = await tx.performanceCalculationRun.create({ data: { ...effectiveBaseRunData, status: 'RUNNING', claimToken, ownerInstanceId, heartbeatAt: claimAt } });
         return { kind: 'created' as const, run };
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 60000 });
 
+      if (claimed.kind === 'exhausted') {
+        return {
+          ...claimed.run,
+          idempotent: false,
+          retryExhausted: true,
+          errors: [{ code: 'MAX_RETRY_ATTEMPTS_EXHAUSTED', message: `No further retry is permitted after ${MAX_RETRY_ATTEMPTS} attempts` }],
+        };
+      }
       if (claimed.kind === 'existing') {
         let stale: boolean | null = null;
         try { stale = await this.isRunStale(claimed.run); } catch (e: any) { stale = null; }
         return { ...claimed.run, idempotent: true, stale, staleLookupFailed: stale === null, errors: [] as any[] };
       }
       const run = claimed.run;
+      await this.updateRetryAttemptStatus(run.id, 'RUNNING');
 
       let eligible = 0;
       let calculated = 0;
@@ -252,22 +441,48 @@ export class DailyPerformanceBatchService {
 
       for (const dateKey of input.dateKeys) {
         const window = parsePerformanceDate(dateKey, businessTimezone);
-        const employeeIds = await this.prisma.$transaction(async (tx) => this.eligibleEmployees(tx, input, dateKey, businessTimezone), { maxWait: 10000, timeout: 60000 });
+        let employeeIds = await this.prisma.$transaction(async (tx) => this.eligibleEmployees(tx, input, dateKey, businessTimezone), { maxWait: 10000, timeout: 60000 });
+        const priorAttempts = new Map<string, number>();
+        if (input.retryFailedOnly && input.retryOfRunId) {
+          const failedOutcomes = await this.prisma.performanceDailyEmployeeOutcome.findMany({
+            where: {
+              runId: input.retryOfRunId,
+              companyId: input.ctx.companyId,
+              branchId: input.ctx.branchId,
+              dateKey,
+              retryable: true,
+              status: 'ERROR',
+            },
+            select: { operationalPersonId: true, attempts: true },
+          });
+          const retryIds = new Set(failedOutcomes.map((o: any) => String(o.operationalPersonId)));
+          for (const outcome of failedOutcomes) priorAttempts.set(String(outcome.operationalPersonId), Number(outcome.attempts ?? 1));
+          employeeIds = employeeIds.filter((id) => retryIds.has(id));
+        }
+        const runAttemptNumber = (() => { try { return Math.max(0, Number(JSON.parse((run as any).metadataJson || '{}').retryAttempt ?? 0)); } catch { return 0; } })();
         for (const employeeId of employeeIds) {
           eligible += 1;
+          let employeeAttempts = Math.max(priorAttempts.get(employeeId) ?? 0, runAttemptNumber) + 1;
+          if (priorAttempts.size === 0 && runAttemptNumber === 0) employeeAttempts = 1;
+          let employeeErrorCode: string | null = null;
           let employeeDone = false;
           try {
             const intraday = await this.prisma.$transaction(async (tx) => detectIntradayAssignmentChanges(tx, input.ctx, { start: window.localStart, end: window.localEnd }, employeeId), { maxWait: 10000, timeout: 30000 });
             if (intraday.ambiguous) {
               failed += 1;
-              errors.push({ employeeId, dateKey, code: 'INTRADAY_ASSIGNMENT_AMBIGUITY', message: `Intraday assignment/context change detected (${intraday.assignmentCount} assignments); deterministic attribution required. assignmentIds=${intraday.assignmentIds.join(',')}`.slice(0, 500) });
+              const code = 'INTRADAY_ASSIGNMENT_AMBIGUITY';
+              errors.push({ employeeId, dateKey, code, message: `Intraday assignment/context change detected (${intraday.assignmentCount} assignments); deterministic attribution required. assignmentIds=${intraday.assignmentIds.join(',')}`.slice(0, 500) });
+              await this.recordEmployeeOutcome(run.id, input, dateKey, employeeId, 'ERROR', code, null, employeeAttempts);
               continue;
             }
           } catch (e: any) {
             failed += 1;
-            errors.push({ employeeId, dateKey, code: 'ELIGIBILITY_RESOLUTION_FAILED', message: String(e?.message || e).slice(0, 500) });
+            const code = 'ELIGIBILITY_RESOLUTION_FAILED';
+            errors.push({ employeeId, dateKey, code, message: String(e?.message || e).slice(0, 500) });
+            await this.recordEmployeeOutcome(run.id, input, dateKey, employeeId, 'ERROR', code, null, employeeAttempts);
             continue;
           }
+          let prepared: PreparedDailyCalculation | null = null;
           for (let attempt = 1; attempt <= 3 && !employeeDone; attempt++) {
             try {
               if (input.performanceProfileId) {
@@ -281,16 +496,19 @@ export class DailyPerformanceBatchService {
                 dateKey,
                 runId: run.id,
                 operationalPersonId: employeeId,
-                triggerType: input.triggerType,
+                // Result snapshots inherit the owned parent's trigger for deterministic retry lineage.
+                triggerType: String((run as any).triggerType || input.triggerType),
                 userId: input.userId,
                 recalculate: input.triggerType === 'RECALCULATION' || input.triggerType === 'BACKFILL',
                 recalculationReason: input.reason,
                 businessTimezone,
                 claimToken: (run as any).claimToken,
+                employeeAttempts,
+                employeeErrorCode,
               };
-              const prepared = await this.calculator.prepareCalculation(calculationInput);
+              prepared = await this.calculator.prepareCalculation(calculationInput);
               const outcome: DailyCalculationOutcome = await this.prisma.$transaction(async (tx) => {
-                return this.calculator.persistWithinTransaction(tx, calculationInput, prepared);
+                return this.calculator.persistWithinTransaction(tx, calculationInput, prepared!);
               }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 600000 });
 
               if (outcome.outcome === 'UNCHANGED') unchanged += 1;
@@ -303,6 +521,9 @@ export class DailyPerformanceBatchService {
             } catch (e: any) {
               const code = String(e?.code || '');
               const msg = String(e?.message || e);
+              if (prepared && typeof this.calculator.abortStaging === 'function') {
+                await this.calculator.abortStaging(prepared.stagingKey).catch(() => undefined);
+              }
               const transient = code === 'P2034' || code === 'P2002' || /deadlock|write conflict|serialization|could not serialize|2601|2627/i.test(msg);
               if (transient && attempt < 3) {
                 await new Promise((r) => setTimeout(r, 50 * attempt));
@@ -313,18 +534,30 @@ export class DailyPerformanceBatchService {
                 // Transient exhaustion: do NOT count as unchanged without equivalence proof.
                 // Preserve existing current result; report failure honestly.
                 failed += 1;
-                errors.push({ employeeId, dateKey, code: code || 'TRANSIENT_CONCURRENCY_EXHAUSTED', message: msg.slice(0, 500), transientExhausted: true });
+                const errorCode = code || 'TRANSIENT_CONCURRENCY_EXHAUSTED';
+                errors.push({ employeeId, dateKey, code: errorCode, message: msg.slice(0, 500), transientExhausted: true });
+                await this.recordEmployeeOutcome(run.id, input, dateKey, employeeId, 'ERROR', errorCode, null, employeeAttempts);
                 employeeDone = true;
                 continue;
               }
               failed += 1;
-              errors.push({ employeeId, dateKey, message: msg.slice(0, 500) });
+              const errorCode = code || 'CALCULATION_FAILED';
+              errors.push({ employeeId, dateKey, code: errorCode, message: msg.slice(0, 500) });
+              await this.recordEmployeeOutcome(run.id, input, dateKey, employeeId, 'ERROR', errorCode, null, employeeAttempts);
               employeeDone = true;
             }
           }
           try {
-            const hb = await this.prisma.performanceCalculationRun.updateMany({ where: { id: run.id, claimToken: (run as any).claimToken, status: 'RUNNING' }, data: { heartbeatAt: new Date() } });
-            if ((hb as any).count === 0) {
+            const hb: Array<{ count: number }> = await this.prisma.$queryRaw`
+              DECLARE @now datetime2 = SYSUTCDATETIME();
+              UPDATE [dbo].[performance_calculation_runs]
+              SET [heartbeatAt] = @now
+              WHERE [id] = ${run.id}
+                AND [claimToken] = ${(run as any).claimToken}
+                AND [status] = 'RUNNING';
+              SELECT @@ROWCOUNT AS [count];
+            `;
+            if (Number(hb[0]?.count ?? 0) === 0) {
               const err: any = new Error('RUN_OWNERSHIP_LOST');
               err.code = 'RUN_OWNERSHIP_LOST';
               throw err;
@@ -342,12 +575,13 @@ export class DailyPerformanceBatchService {
 
       const status = failed > 0 ? 'COMPLETED_WITH_ERRORS' : 'COMPLETED';
       const completed = await this.prisma.$transaction(async (tx) => {
+        const finishedAt = await this.dbNow(tx);
         const guarded = await tx.performanceCalculationRun.updateMany({
           where: { id: run.id, claimToken: (run as any).claimToken ?? undefined, status: 'RUNNING' },
           data: {
             status,
-            completedAt: new Date(),
-            heartbeatAt: new Date(),
+            completedAt: finishedAt,
+            heartbeatAt: finishedAt,
             eligibleEmployees: eligible,
             calculated,
             incomplete,
@@ -357,7 +591,7 @@ export class DailyPerformanceBatchService {
             sourceChanged,
             metadataJson: JSON.stringify({
               ...(() => { try { return JSON.parse((run as any).metadataJson || '{}'); } catch { return {}; } })(),
-              finalizedAt: new Date().toISOString(),
+              finalizedAt: finishedAt.toISOString(),
               partialRecovery: {
                 required: failed > 0 || incomplete > 0 || sourceChanged > 0,
                 failed,
@@ -374,6 +608,13 @@ export class DailyPerformanceBatchService {
           const current = await tx.performanceCalculationRun.findUnique({ where: { id: run.id } });
           throw new ConflictException({ messageKey: 'performance.runOwnershipLost', message: 'Run ownership lost before finalization; stale worker prevented from overwriting result.' , currentStatus: (current as any)?.status });
         }
+        await tx.performanceDailyRetryAttempt.updateMany({
+          where: { runId: run.id },
+          data: {
+            status: failed > 0 ? 'RETRY_REQUIRED' : 'COMPLETED',
+            completedAt: finishedAt,
+          },
+        });
         const updated = await tx.performanceCalculationRun.findUnique({ where: { id: run.id } });
         await this.audit.logWithClientBusiness(tx, {
           userId: input.userId,
@@ -409,7 +650,10 @@ export class DailyPerformanceBatchService {
       }, { maxWait: 10000, timeout: 60000 });
       return { ...completed, idempotent: false, errors };
     } catch (e: any) {
-      if (e instanceof ConflictException) throw e;
+      if (e instanceof ConflictException) {
+        if ((effectiveBaseRunData as any).id) await this.updateRetryAttemptStatus((effectiveBaseRunData as any).id, 'FAILED').catch(() => undefined);
+        throw e;
+      }
       const code = String(e?.code || '');
       const msg = String(e?.message || e);
       const uniqueConflict = code === 'P2002' || /2601|2627|duplicate|unique/i.test(msg);
@@ -427,13 +671,14 @@ export class DailyPerformanceBatchService {
       const message = msg.slice(0, 4000);
       const failed = await this.prisma.$transaction(async (tx) => {
         const existing = await tx.performanceCalculationRun.findUnique({ where: { requestKeyHash: effectiveRequestKeyHash } });
-        const data = { status: 'FAILED', completedAt: new Date(), errorSummary: message };
+        const data = { status: 'FAILED', completedAt: await this.dbNow(tx), errorSummary: message };
         if (existing) return tx.performanceCalculationRun.update({ where: { id: existing.id }, data });
         return tx.performanceCalculationRun.create({ data: { ...effectiveBaseRunData, ...data } });
       }).catch(async () => {
         const existing = await this.prisma.performanceCalculationRun.findUnique({ where: { requestKeyHash: effectiveRequestKeyHash } });
         return existing ?? { ...effectiveBaseRunData, id: 'unknown', status: 'FAILED', errorSummary: message };
       });
+      if ((failed as any)?.id) await this.updateRetryAttemptStatus((failed as any).id, 'FAILED').catch(() => undefined);
       await Promise.resolve(this.audit.logBusiness({
         userId: input.userId,
         action: 'PERFORMANCE_DAILY_RUN_FAILED',

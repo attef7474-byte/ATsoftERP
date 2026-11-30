@@ -1,6 +1,6 @@
 # Cross-Prompt Inspection Pitfalls Register
 Status: ACTIVE — permanent, applies to every prompt/session
-Last updated: 2026-11-21
+Last updated: 2026-11-30
 Provenance: Phase 2 unified receipt voucher discovery, implementation, validation, deployment, and browser proof.
 
 ## 0. العربية — قاعدة دائمة
@@ -315,3 +315,48 @@ Applied during final closeout: P08, P12, P17, P20, P22, P23, P26, P52, P53, P56,
 | P61 | The staged Phase 4 tree failed `git diff --cached --check` with `new blank line at EOF` in `daily-performance-batch.service.ts` even though the unstaged `git diff --check` passed. | Run both unstaged and staged whitespace checks before commit; trim trailing blank lines to exactly one LF on the exact file, restage that explicit file, rerun staged check, and rerun the full API regression after the byte-level fix. | ACTIVE CHECK — fixed; staged check PASS and full API regression PASS after fix |
 
 Applied: P61 in addition to P08, P12, P17, P20, P22, P23, P26, P52, P53, P56, P57, P58, P59, P60 and PERF-P4-01..03. Exact final staged tree: 46 files, all LF-only, `git diff --cached --check` PASS, 291 API suites / 5531 tests and 142 web suites / 2621 tests PASS after final byte-level fixes.
+
+## Performance Phase 4 hardened final proof traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P62 | Prisma `7.8.0` rejected SQL Server `Snapshot` isolation with `Invalid isolation level: SNAPSHOT` / `Transaction API error: Invalid isolation level: SNAPSHOT`. | Use `Prisma.TransactionIsolationLevel.Serializable` as the supported DB-authoritative consistent-view primitive; never claim snapshot semantics from an unsupported Prisma enum. | ACTIVE CHECK |
+| P63 | Stopping a PowerShell/cmd wrapper PID did not stop the child Node listener on owned proof ports. | Resolve the actual listener with `Get-NetTCPConnection -LocalPort <port> -State Listen` and stop that PID; verify the port is free and the replacement listener PID afterward. | ACTIVE CHECK |
+| P64 | SQL Server treated unbracketed `rowCount` as a reserved word in proof queries. | Bracket it as `[rowCount]` in every staging-batch query and never rely on an unquoted alias. | ACTIVE CHECK |
+| P65 | `SUM(NOT EXISTS (...))` failed with `Msg 130` in SQL Server. | Compute orphan flags in a CTE with `CASE WHEN ... THEN 1 ELSE 0 END`, then aggregate the flag; do not aggregate a predicate directly. | ACTIVE CHECK |
+| P66 | Concatenating `COUNT(*)` directly to a string failed with `Msg 245`. | Cast every aggregate to `varchar`/`bigint` before string concatenation in proof queries. | ACTIVE CHECK |
+| P67 | Using `of` as a SQL alias produced `Msg 156` because it is reserved. | Avoid reserved aliases; use explicit short aliases such as `o` or `outcome`. | ACTIVE CHECK |
+| P68 | Joining staging evidence to daily results with `dailyResultId` failed with `Msg 207`; the staging table uses `runId`. | Join `performance_evidence_staging_batches.runId` to `performance_calculation_runs.id` (or `employee_performance_daily_results.calculationRunId`) and verify column names before writing proof SQL. | ACTIVE CHECK |
+| P69 | A proof script run outside the repository lost module resolution for `iconv-lite` because it depended on ambient `NODE_PATH`. | Run proof scripts with the workspace `node_modules` resolution context explicitly available, or keep proof SQL in `sqlcmd`/PowerShell and avoid ambient Node module assumptions. | ACTIVE CHECK |
+| P70 | The bounded-evidence verifier hard-coded `500` as the maximum staging batch size and applied full expected KPI/evidence counts to the deliberately truncated `eover` scenario, producing false `PASS=False` for correct data. | Derive the maximum batch size as `min(expected rows, configured batch limit)`; for `INCOMPLETE` truncation scenarios expect zero published KPI/evidence rows while retaining the full staged/aborted row totals. | ACTIVE CHECK |
+| P71 | A retry-lineage proof run against a bounded-evidence matrix date mutated the source `responseStartedAt`, changing the stored fingerprint and failing the matrix verifier. | Isolate retry fixtures on a non-matrix date (for example `2026-11-20`), snapshot source timestamps before/after, and restore any accidentally mutated matrix source to its exact pre-proof value before rerunning the verifier. | ACTIVE CHECK |
+| P72 | Outcome-row assertions used `|*|ERROR|*` and found zero rows because `sqlcmd` prefixes each outcome with `O\|`. | Match the actual row prefix (`O\|*\|ERROR\|*`) and derive person IDs from the same split result; verify one sample row before asserting counts. | ACTIVE CHECK |
+| P73 | PowerShell expanded `"sys-retry:$parentRunId:attempt:%"` to `sys-retry:%`, making a proof-only fault trigger match unintended internal retries; a count query returned 39 instead of 5. | Use `${parentRunId}` (or string concatenation) before a literal colon in double-quoted PowerShell strings; parse-check the script and assert the exact generated pattern before execution. | ACTIVE CHECK |
+| P74 | A successful retry after a source change returned `SOURCE_CHANGED` and kept revision 1 because the engine only republishes when the existing current result status is `ERROR`. | Prime the exact isolated-date current result to `ERROR` for proof of new-revision recovery, or assert `SOURCE_CHANGED` honestly when the existing result is `CALCULATED`; never claim a new revision without observing `revision > 1`. | ACTIVE CHECK |
+| P75 | Copying a downtime-log fixture with an invented `requestId` violated `downtime_logs_requestId_fkey`. | Preserve a NULL `requestId` (or reference an existing maintenance request) when cloning source rows; run the exact guarded INSERT directly once to expose FK errors before embedding it in a proof script. | ACTIVE CHECK |
+| P76 | Adding a second technician session to the shared maintenance execution used by all matrix sources changed the technician split from 1 to 2, halved contribution minutes, and invalidated every matrix fingerprint. | Give proof-only sessions a separate execution ID, or delete the exact session row immediately after the retry proof; re-run the bounded-evidence matrix verifier after any source-shape change. | ACTIVE CHECK |
+| P77 | PowerShell parameterless functions defined as `function Foo()` cannot be invoked as `Foo()`; the proof script failed at parse time before any API call. | Parse every proof script with `[System.Management.Automation.Language.Parser]::ParseFile` before execution and invoke parameterless functions as `Foo`. | ACTIVE CHECK |
+
+Applied during hardened final proof setup and retry-lineage correction: P05, P12, P16, P17, P20, P26, P52, P53, P56, P57, P58, P60, P61, PERF-P4-01..03, and P62-P77 where relevant. Retry lineage v2 passed all 18 checks (five ordered attempts, exhaustion, selective retry, tenant denial, reserved prefix rejection, and revision 1→2). Corrective work remains additive on the owned branch/clone; no Production writes, scheduler activation, commit, or push has occurred.
+
+## Performance Phase 4 source-consistency proof traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P78 | PowerShell native-argument passing stripped the double quotes inside a `node -e '...require("fs")...'` script, producing `SyntaxError: Unexpected token '.'`. | Put reusable Node proof logic in a `.js` file and invoke `node <file> <arg>`; use absolute `require(...)` paths when the script lives outside the workspace. | ACTIVE CHECK |
+| P79 | Windows PowerShell 5.1 rejected `Get-Date -AsUTC`. | Use `[DateTime]::UtcNow.ToString('o')` in proof scripts that must write UTC timestamps. | ACTIVE CHECK |
+| P80 | PowerShell variables are case-insensitive; assigning `$calcJobErr` silently overwrote the previously defined `$CalcJobErr` output path, causing `Set-Content` to receive an empty `LiteralPath` after the proof had already executed. | Give path and result variables distinct names (for example `$CalcJobErrPath` versus `$calcJobOutput`) and validate critical paths before native/background work. | ACTIVE CHECK |
+| P81 | A SQL `AFTER INSERT` trigger that throws during staging rolls back the inserted staging rows, so an error-path proof cannot observe durable `ABORTED` rows. | For the durable staging-abort/no-publish proof, scope an `AFTER UPDATE` trigger to the exact run where `status` becomes `COMMITTED`; the failed persistence transaction rolls back the result/KPI/evidence writes while prepared `STAGED` rows survive and the batch catch marks them `ABORTED`. | ACTIVE CHECK |
+| P82 | Re-running a proof after a partial failure left a mutated source fixture and a current result with the old fingerprint, which would honestly return `UNCHANGED` instead of republishing for the new barrier run. | Make proof setup idempotent: delete exact proof result children/rows and source fixtures before recreating them, and use fresh exact `clientRequestId` values. | ACTIVE CHECK |
+
+Applied during P4-FINAL-02 consistency proof setup: P62-P82 where relevant. Static server-timezone evidence recorded `SERVER_TIMEZONE_DEPENDENCY=0`; scheduler, batch, and calculator lifecycle/closure times use SQL Server `SYSUTCDATETIME()`, and all `Intl.DateTimeFormat` calls use an explicitly resolved IANA business timezone. No Production writes or scheduler activation occurred.
+
+## Performance Phase 4 consistency-proof finalization traps — 2026-11-30
+
+| ID | Problem / symptom | Preventive check | Status |
+| --- | --- | --- | --- |
+| P83 | A stale earlier proof process remained alive with SQL locks and stalled a corrected proof after the API work had already completed. | Enumerate `Win32_Process` by command line, stop and verify every prior proof process before rerunning, and use fresh exact `clientRequestId` values for the new run. | ACTIVE CHECK |
+| P84 | Windows PowerShell 5.1 `ConvertTo-Json -Depth 12` hung indefinitely while serializing a large evidence object containing nested ordered dictionaries and PSCustomObject arrays, so the evidence file was never written. | Use a small deterministic recursive JSON serializer or flatten nested objects to scalar/string arrays before writing evidence; log a checkpoint immediately before serialization and never treat API success as evidence success. | ACTIVE CHECK |
+| P85 | Proof assertions wrongly assumed every evidence row came from the single mutated fixture and that a valid run must calculate zero employees; the fixture set also contained a companion source and the run legitimately calculated one employee. | Derive assertions from the exact fixture ID and observed honest counts: require the mutated fixture's pre-mutation contribution, successful run status with failed=0, and full staged/aborted totals; do not hard-code an unrelated zero-count expectation. | ACTIVE CHECK |
+
+Applied during P4-FINAL-02 final evidence finalization: P62-P85 where relevant. Consolidated consistency/error evidence reached `ALL_PASS=True` with the external source writer waiting within 0.001 seconds of calculation finalization, evidence occurring before the DB snapshot, pre-mutation contribution retained, post-mutation `SOURCE_CHANGED`, and staging-fault rows durably `ABORTED` with zero published results. No Production writes or scheduler activation occurred.

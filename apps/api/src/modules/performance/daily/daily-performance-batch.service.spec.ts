@@ -7,7 +7,8 @@ const ctx: any = { companyId: 'c1', branchId: 'b1' };
 function setup() {
   const runStore: any = { current: null as any };
   const tx: any = {
-    $queryRaw: jest.fn().mockResolvedValue([{ result: 0 }]),
+    $queryRaw: jest.fn().mockResolvedValue([{ result: 0, count: 1 }]),
+    $queryRawUnsafe: jest.fn().mockResolvedValue([{ value: new Date('2026-11-29T12:00:00.000Z') }]),
     operationalPersonAssignment: {
       findMany: jest.fn().mockImplementation(async ({ where }: any) => {
         // Intraday ambiguity detection queries by personnelId; return single-context row for that person.
@@ -27,17 +28,39 @@ function setup() {
       update: jest.fn().mockImplementation(async ({ where, data }: any) => { runStore.current = { ...(runStore.current || { id: where.id }), ...data }; return { ...runStore.current }; }),
       updateMany: jest.fn().mockImplementation(async ({ data }: any) => { if (runStore.current) runStore.current = { ...runStore.current, ...data }; return { count: runStore.current ? 1 : 0 }; }),
     },
+    performanceDailyRetryAttempt: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn().mockImplementation(async ({ data }: any) => ({ ...data, id: `attempt-${data.attemptNumber}` })),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    performanceDailyEmployeeOutcome: { upsert: jest.fn().mockResolvedValue({}) },
   };
   const prisma: any = {
+    $queryRaw: jest.fn().mockResolvedValue([{ result: 0, count: 1 }]),
+    $queryRawUnsafe: jest.fn().mockResolvedValue([{ value: new Date('2026-11-29T12:00:00.000Z') }]),
     $transaction: jest.fn().mockImplementation(async (fn: any) => fn(tx)),
     performanceCalculationRun: {
+      findUnique: jest.fn().mockImplementation(async ({ where }: any) => runStore.current?.id === where?.id || runStore.current?.requestKeyHash === where?.requestKeyHash ? { ...runStore.current } : null),
+      findFirst: jest.fn().mockResolvedValue(null),
       updateMany: jest.fn().mockImplementation(async ({ data }: any) => { if (runStore.current) runStore.current = { ...runStore.current, ...data }; return { count: runStore.current ? 1 : 0 }; }),
+    },
+    performanceDailyRetryAttempt: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
+    performanceDailyEmployeeOutcome: {
+      findMany: jest.fn().mockResolvedValue([]),
+      upsert: jest.fn().mockResolvedValue({}),
     },
     employeePerformanceDailyResult: { findFirst: jest.fn(), count: jest.fn().mockResolvedValue(0) },
     systemSetting: { findUnique: jest.fn().mockResolvedValue(null) },
   };
   const calculator: any = {
-    prepareCalculation: jest.fn().mockResolvedValue({ prepared: true }),
+    cleanupAbandonedStaging: jest.fn().mockResolvedValue(0),
+    abortStaging: jest.fn().mockResolvedValue(undefined),
+    prepareCalculation: jest.fn().mockResolvedValue({ prepared: true, stagingKey: 'stage-1' }),
     persistWithinTransaction: jest.fn().mockResolvedValue({ outcome: 'CALCULATED', status: 'CALCULATED', resultId: 'd1', revision: 1, sourceFingerprint: 'fp' }),
   };
   const contextService: any = { resolve: jest.fn() };
@@ -108,7 +131,9 @@ describe('DailyPerformanceBatchService', () => {
     });
     await batch.run({ ...input, clientRequestId: 'req-1' });
     const created = tx.performanceCalculationRun.create.mock.calls[0][0].data;
-    expect(created.clientRequestId).toBe('sys-retry:req-1:attempt:1');
+    // Retry identity is derived from the owned parent run ID, never from a prefix pattern on the
+    // client request or from an unscoped "startsWith" lookup.
+    expect(created.clientRequestId).toBe('sys-retry:run-failed:attempt:1');
     const metadata = JSON.parse(created.metadataJson);
     expect(metadata).toMatchObject({
       retryAttempt: 1,
@@ -120,6 +145,69 @@ describe('DailyPerformanceBatchService', () => {
     });
     expect(metadata.parentRequestKeyHash).toEqual(expect.any(String));
     expect(calculator.persistWithinTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('selectively retries only failed durable outcomes from an owned run', async () => {
+    const { batch, prisma, tx, calculator } = setup();
+    prisma.performanceCalculationRun.findFirst.mockResolvedValue({
+      id: 'run-failed', requestKeyHash: 'root-hash', clientRequestId: 'req-root', clientRequestHash: 'client-hash',
+      companyId: 'c1', branchId: 'b1', periodType: 'DAILY',
+      performanceDate: new Date('2026-11-25T00:00:00.000Z'), dateFrom: new Date('2026-11-25T00:00:00.000Z'),
+      dateTo: new Date('2026-11-25T23:59:59.999Z'), businessTimezone: 'UTC', triggerType: 'SCHEDULED',
+      triggeredByUserId: null, engineVersion: 'PERF-DAILY-1.0.0',
+      metadataJson: JSON.stringify({ clientRequestId: 'req-root' }), status: 'COMPLETED_WITH_ERRORS',
+    });
+    let lookup = 0;
+    tx.performanceCalculationRun.findUnique.mockImplementation(async () => {
+      lookup += 1;
+      if (lookup === 1) return { id: 'run-failed', status: 'COMPLETED_WITH_ERRORS', requestKeyHash: 'root-hash', clientRequestId: 'req-root', metadataJson: JSON.stringify({ retryAttempt: 0 }) };
+      if (lookup === 2) return null;
+      return { id: 'retry-run', status: 'COMPLETED', metadataJson: JSON.stringify({ retryAttempt: 1, previousAttemptRunId: 'run-failed' }) };
+    });
+    prisma.performanceDailyEmployeeOutcome.findMany.mockResolvedValue([{ operationalPersonId: 'e1', attempts: 1 }]);
+
+    const result = await batch.run({ ...input, retryOfRunId: 'run-failed', retryFailedOnly: true });
+
+    expect(result).toMatchObject({ id: 'retry-run', status: 'COMPLETED', idempotent: false });
+    expect(calculator.prepareCalculation).toHaveBeenCalledTimes(1);
+    expect(calculator.prepareCalculation.mock.calls[0][0]).toMatchObject({ operationalPersonId: 'e1', triggerType: 'SCHEDULED' });
+    const attempt = tx.performanceDailyRetryAttempt.create.mock.calls[0][0].data;
+    expect(attempt).toMatchObject({ parentRunId: 'run-failed', previousRunId: 'run-failed', attemptNumber: 1 });
+    expect(JSON.parse(attempt.metadataJson)).toMatchObject({ originalTriggerType: 'SCHEDULED', retryTriggerType: 'MANUAL' });
+  });
+
+  it('refuses a retry for a run outside the active tenant/branch', async () => {
+    const { batch, prisma } = setup();
+    prisma.performanceCalculationRun.findFirst.mockResolvedValue(null);
+    await expect(batch.run({ ...input, retryOfRunId: 'foreign-run', retryFailedOnly: true })).rejects.toMatchObject({
+      response: expect.objectContaining({ messageKey: 'performance.runNotFoundInContext' }),
+    });
+  });
+
+  it('requires a replay to start from the latest attempt in the persisted lineage', async () => {
+    const { batch, prisma, tx } = setup();
+    prisma.performanceCalculationRun.findFirst.mockResolvedValue({ id: 'retry-old', status: 'FAILED' });
+    prisma.performanceDailyRetryAttempt.findMany.mockResolvedValue([{ id: 'a2', runId: 'retry-latest', attemptNumber: 2, status: 'FAILED' }]);
+    await expect(batch.run({ ...input, retryOfRunId: 'retry-old', retryFailedOnly: true })).rejects.toMatchObject({
+      response: expect.objectContaining({ messageKey: 'performance.retryRequiresLatestAttempt' }),
+    });
+  });
+
+  it('fails closed when the bounded retry ceiling is exhausted', async () => {
+    const { batch, tx, calculator } = setup();
+    let lookup = 0;
+    tx.performanceCalculationRun.findUnique.mockImplementation(async () => {
+      lookup += 1;
+      return lookup === 1 ? { id: 'run-failed', status: 'FAILED', requestKeyHash: 'exhaust-hash', metadataJson: JSON.stringify({ retryAttempt: 5 }) } : null;
+    });
+    tx.performanceDailyRetryAttempt.findMany.mockResolvedValue(
+      Array.from({ length: 5 }, (_, index) => ({ id: `a${5 - index}`, runId: `r${5 - index}`, attemptNumber: 5 - index, status: 'FAILED' })),
+    );
+    const result: any = await batch.run({ ...input, clientRequestId: 'req-exhaust' });
+    expect(result).toMatchObject({ retryExhausted: true, idempotent: false });
+    expect(result.errors[0]).toMatchObject({ code: 'MAX_RETRY_ATTEMPTS_EXHAUSTED' });
+    expect(tx.performanceCalculationRun.create).not.toHaveBeenCalled();
+    expect(calculator.prepareCalculation).not.toHaveBeenCalled();
   });
 
   it('records a systemic DB failure as FAILED instead of success', async () => {
@@ -158,6 +246,38 @@ describe('PerformanceDailyCommandService scheduler capability', () => {
     const service = new PerformanceDailyCommandService(prisma, { run: jest.fn() } as any, {} as any);
     await expect(service.sourceStatus('foreign', ctx)).rejects.toMatchObject({ response: expect.objectContaining({ messageKey: 'performance.dailyResultNotFound' }) });
   });
+  it('derives selective retry dates from an owned run and preserves retry mode', async () => {
+    const owned: any = {
+      id: 'run-failed',
+      dateFrom: new Date('2026-11-24T00:00:00.000Z'),
+      dateTo: new Date('2026-11-25T23:59:59.999Z'),
+      businessTimezone: 'UTC',
+    };
+    const prisma: any = { performanceCalculationRun: { findFirst: jest.fn().mockResolvedValue(owned) } };
+    const batch: any = { run: jest.fn().mockResolvedValue({ id: 'retry-run' }) };
+    const service = new PerformanceDailyCommandService(prisma, batch, {} as any);
+    const result = await service.retryFailed({ retryOfRunId: 'run-failed' }, ctx, 'u1');
+    expect(result).toMatchObject({ id: 'retry-run' });
+    expect(batch.run).toHaveBeenCalledWith(expect.objectContaining({
+      dateKeys: ['2026-11-24', '2026-11-25'],
+      businessTimezone: 'UTC',
+      retryOfRunId: 'run-failed',
+      retryFailedOnly: true,
+      triggerType: 'MANUAL',
+      userId: 'u1',
+    }));
+  });
+
+  it('rejects a selective retry for a run outside the active context', async () => {
+    const prisma: any = { performanceCalculationRun: { findFirst: jest.fn().mockResolvedValue(null) } };
+    const batch: any = { run: jest.fn() };
+    const service = new PerformanceDailyCommandService(prisma, batch, {} as any);
+    await expect(service.retryFailed({ retryOfRunId: 'foreign' }, ctx)).rejects.toMatchObject({
+      response: expect.objectContaining({ messageKey: 'performance.runNotFoundInContext' }),
+    });
+    expect(batch.run).not.toHaveBeenCalled();
+  });
+
   it('is disabled unless explicitly enabled in the disposable environment', async () => {
     const prisma: any = {};
     const batch: any = { run: jest.fn() };

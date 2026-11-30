@@ -12,6 +12,7 @@ import {
   PerformanceDailyQueryDto,
   PerformanceRunQueryDto,
   RecalculatePerformanceDailyDto,
+  RetryFailedPerformanceDailyDto,
   ScheduledPerformanceDailyDto,
 } from '../dto/performance-daily.dto';
 import { PerformanceDailyCommandService } from './performance-daily-command.service';
@@ -121,6 +122,17 @@ export class PerformanceDailyController {
     @CurrentUser('id') userId: string,
   ) {
     return this.commands.backfill(dto, ctx, userId);
+  }
+
+  @Post('retry-failed/daily')
+  @Permissions('performance-run:execute')
+  @ApiOperation({ summary: 'Retry only failed employee outcomes from an owned calculation run' })
+  retryFailed(
+    @Body() dto: RetryFailedPerformanceDailyDto,
+    @CurrentActiveContext() ctx: ActiveOperationalContext,
+    @CurrentUser('id') userId: string,
+  ) {
+    return this.commands.retryFailed(dto, ctx, userId);
   }
 
   @Post('calculate/scheduled')

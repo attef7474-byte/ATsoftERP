@@ -189,6 +189,7 @@ export function createEvidenceHasher() {
   const hash = createHash('sha256');
   let count = 0;
   let first = true;
+  let cached: EvidenceFingerprint | null = null;
   hash.update('[');
   return {
     push(evidence: any) {
@@ -205,12 +206,29 @@ export function createEvidenceHasher() {
       count += 1;
     },
     digest(): EvidenceFingerprint {
-      // finalize by consuming a copy? Node hash digest mutates; we need to append ']'.
-      // createHash doesn't allow copy in all node versions; use a one-shot by updating ']' then digest.
-      hash.update(']');
-      return { sha256: hash.digest('hex'), count };
+      // Hash digest mutates the hasher. Cache the finalized value so repeated reads can
+      // never append a second terminator or report a count that disagrees with the hash.
+      if (!cached) {
+        hash.update(']');
+        cached = { sha256: hash.digest('hex'), count };
+      }
+      return cached;
     },
   };
+}
+
+/** Stable per-batch integrity hash for durable evidence staging payloads. */
+export function evidencePayloadHash(payload: any[]): string {
+  return createHash('sha256').update(stableStringify(payload)).digest('hex');
+}
+
+/**
+ * Canonical fingerprint for an evidence stream that refused truncation. No evidence is
+ * published from such a stream, so the fingerprint must describe the empty published set,
+ * never the partially read prefix or the over-limit count that triggered refusal.
+ */
+export function truncatedEvidenceFingerprint(): EvidenceFingerprint {
+  return createEvidenceHasher().digest();
 }
 
 export function canonicalKpiFingerprintInput(k: any) {

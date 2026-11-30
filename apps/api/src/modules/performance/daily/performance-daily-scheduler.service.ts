@@ -4,13 +4,17 @@ import { randomUUID } from 'crypto';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { operationalContextKey, ActiveOperationalContext } from '../../../common/operational-context/operational-context.types';
 import { DailyPerformanceBatchService } from './daily-performance-batch.service';
-import { previousClosedBusinessDayKey, resolveBusinessTimezone } from './performance-daily.util';
+import { parsePerformanceDate, previousClosedBusinessDayKey, resolveBusinessTimezone } from './performance-daily.util';
+import { PRODUCTION_RUN_ACTIVE_STATUSES } from '../../factory/production-runs/production-runs.constants';
+import { OPEN_TASK_STATUSES } from '../../factory/maintenance/maintenance-requests/maintenance-request-close-policy';
 
 const TICK_MS = 15 * 60 * 1000;
 const STARTUP_DELAY_MS = 30 * 1000;
 const MAX_SCHEDULER_RETRY_ATTEMPTS = 3;
 const LOCK_KEY = 'PERF_DAILY_SCHEDULER_LOCK';
 const LOCK_LEASE_MS = 10 * 60 * 1000;
+const LOCK_HEARTBEAT_MS = 60 * 1000;
+const MISSED_DAY_LOOKBACK = 7;
 
 @Injectable()
 export class PerformanceDailySchedulerService implements OnModuleInit, OnModuleDestroy {
@@ -144,29 +148,211 @@ export class PerformanceDailySchedulerService implements OnModuleInit, OnModuleD
     }
   }
 
-  private async isBusinessDayClosed(ctx: ActiveOperationalContext, dateKey: string, businessTimezone: string): Promise<{ closed: boolean; reason?: string }> {
-    // Conservative genuine-closed-day check: day must have ended in business timezone and no open production run should block.
-    const { parsePerformanceDate } = await import('./performance-daily.util');
+  /** Single DB-authoritative clock for the whole scheduler. Host time is never consulted. */
+  private async serverNow(): Promise<Date> {
+    const rows: any[] = await this.prisma.$queryRawUnsafe('SELECT SYSUTCDATETIME() AS value');
+    const raw = rows?.[0]?.value;
+    const value = raw instanceof Date ? raw : new Date(raw);
+    if (Number.isNaN(value.getTime())) throw new Error('SERVER_TIME_UNAVAILABLE');
+    return value;
+  }
+
+  private async persistDecision(
+    ctx: ActiveOperationalContext,
+    dateKey: string,
+    decision: string,
+    reason: string | null,
+    snapshotAt: Date,
+  ): Promise<void> {
+    await this.prisma.performanceSchedulerDecision.create({
+      data: {
+        companyId: ctx.companyId,
+        branchId: ctx.branchId,
+        dateKey,
+        decision,
+        reason: reason ? String(reason).slice(0, 200) : null,
+        ownerInstanceId: this.ownerInstanceId,
+        snapshotAt,
+      },
+    });
+  }
+
+  /**
+   * Fail-closed source-window check. Every source read must succeed; any unavailable source,
+   * open run, open maintenance evidence, or late evidence blocks calculation for the day.
+   */
+  private async isBusinessDayClosed(
+    ctx: ActiveOperationalContext,
+    dateKey: string,
+    businessTimezone: string,
+    now: Date,
+  ): Promise<{ closed: boolean; reason?: string; detail?: string }> {
     const window = parsePerformanceDate(dateKey, businessTimezone);
-    if (Date.now() < window.localEnd.getTime()) return { closed: false, reason: 'BUSINESS_DAY_NOT_ENDED' };
-    // If there are open/running production runs overlapping the day for this branch, treat as not safely closed.
+    if (now.getTime() < window.localEnd.getTime()) return { closed: false, reason: 'BUSINESS_DAY_NOT_ENDED' };
     try {
       const openRuns = await this.prisma.productionRun.count({
         where: {
           companyId: ctx.companyId,
           branchId: ctx.branchId,
           deletedAt: null,
-          status: { in: ['DRAFT', 'IN_PROGRESS', 'PAUSED', 'PENDING', 'STARTED', 'RUNNING'] as any },
+          // Canonical production active statuses only; invented legacy statuses must not
+          // silently block or unblock a business-day closure decision.
+          status: { in: [...PRODUCTION_RUN_ACTIVE_STATUSES] as any },
           startedAt: { lt: window.localEnd },
           OR: [{ endedAt: null }, { endedAt: { gt: window.localStart } }],
         },
       });
       if (openRuns > 0) return { closed: false, reason: 'OPEN_PRODUCTION_RUNS' };
+
+      const openMaintenance = await this.prisma.maintenanceTask.count({
+        where: {
+          companyId: ctx.companyId,
+          branchId: ctx.branchId,
+          cancelledAt: null,
+          status: { in: [...OPEN_TASK_STATUSES] as any },
+          createdAt: { lt: window.localEnd },
+          OR: [{ completedAt: null }, { completedAt: { gt: window.localStart } }],
+        },
+      });
+      if (openMaintenance > 0) return { closed: false, reason: 'OPEN_MAINTENANCE_EVIDENCE' };
+
+      const lateMaintenance = await this.prisma.maintenanceTask.count({
+        where: {
+          companyId: ctx.companyId,
+          branchId: ctx.branchId,
+          createdAt: { lt: window.localEnd },
+          OR: [
+            { startedAt: { gt: window.localEnd } },
+            { completedAt: { gt: window.localEnd } },
+            { updatedAt: { gt: window.localEnd } },
+          ],
+        },
+      });
+      if (lateMaintenance > 0) return { closed: false, reason: 'LATE_MAINTENANCE_EVIDENCE' };
+
+      const openDowntime = await this.prisma.downtimeLog.count({
+        where: {
+          cancelledAt: null,
+          endTime: null,
+          startTime: { lt: window.localEnd },
+          machine: { companyId: ctx.companyId, OR: [{ branchId: ctx.branchId }, { branchId: null }] },
+        },
+      });
+      if (openDowntime > 0) return { closed: false, reason: 'OPEN_DOWNTIME_EVIDENCE' };
+      return { closed: true };
     } catch (e: any) {
-      // If status values differ, be conservative and only block on clear open-ended runs.
-      this.logger.warn(`Closed-day open-run check failed for ${ctx.companyId}/${ctx.branchId}: ${String((e as any)?.message || e)}`);
+      return { closed: false, reason: 'CLOSURE_SOURCE_UNAVAILABLE', detail: String((e as any)?.message || e).slice(0, 200) };
     }
-    return { closed: true };
+  }
+
+  private async runWithLockHeartbeat<T>(reason: string, work: () => Promise<T>): Promise<{ value: T | null; heartbeatFailed: boolean; error?: string }> {
+    let heartbeatFailed = false;
+    let heartbeatError: string | undefined;
+    const timer = setInterval(() => {
+      void this.renewLock(`heartbeat:${reason}`).then((ok) => {
+        if (!ok) {
+          heartbeatFailed = true;
+          heartbeatError = 'LOCK_HEARTBEAT_LOST';
+        }
+      }).catch((e) => {
+        heartbeatFailed = true;
+        heartbeatError = String((e as any)?.message || e).slice(0, 200);
+      });
+    }, LOCK_HEARTBEAT_MS);
+    timer.unref?.();
+    try {
+      return { value: await work(), heartbeatFailed, error: heartbeatError };
+    } catch (e) {
+      return { value: null, heartbeatFailed, error: heartbeatFailed ? heartbeatError : String((e as any)?.message || e).slice(0, 200), };
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
+  private async hasSuccessfulScheduledRun(ctx: ActiveOperationalContext, dateKey: string): Promise<boolean> {
+    const clientRequestId = `SCHEDULED:${dateKey}:${ctx.companyId}:${ctx.branchId}`;
+    const run = await this.prisma.performanceCalculationRun.findFirst({
+      where: {
+        companyId: ctx.companyId,
+        branchId: ctx.branchId,
+        triggerType: 'SCHEDULED',
+        clientRequestId,
+        status: 'COMPLETED',
+      },
+      select: { id: true },
+    });
+    return !!run;
+  }
+
+  private missedDayKeys(dateKey: string, businessTimezone: string): string[] {
+    const out: string[] = [];
+    let cursor = parsePerformanceDate(dateKey, businessTimezone).dateKey;
+    for (let i = 0; i < MISSED_DAY_LOOKBACK; i += 1) {
+      const middle = new Date(parsePerformanceDate(cursor, businessTimezone).localStart.getTime() - 12 * 3600 * 1000);
+      cursor = parsePerformanceDate(middle, businessTimezone).dateKey;
+      out.push(cursor);
+    }
+    return out;
+  }
+
+  private async processDate(
+    ctx: ActiveOperationalContext,
+    dateKey: string,
+    businessTimezone: string,
+    now: Date,
+    mode: 'CURRENT' | 'RECOVERY',
+  ): Promise<{ companyId: string; branchId: string; dateKey: string; status: string; runId?: string; attempts?: number; error?: string }> {
+    const check = await this.isBusinessDayClosed(ctx, dateKey, businessTimezone, now);
+    await this.persistDecision(ctx, dateKey, check.closed ? 'CLOSED' : 'BLOCKED', check.reason ?? null, now);
+    if (!check.closed) {
+      return { companyId: ctx.companyId, branchId: ctx.branchId, dateKey, status: `SKIPPED_${check.reason || 'NOT_CLOSED'}`, error: check.detail };
+    }
+    if (mode === 'RECOVERY' && await this.hasSuccessfulScheduledRun(ctx, dateKey)) {
+      return { companyId: ctx.companyId, branchId: ctx.branchId, dateKey, status: 'ALREADY_COMPLETED' };
+    }
+    let attempts = 0;
+    let final: any = null;
+    let lastError: string | undefined;
+    while (attempts < MAX_SCHEDULER_RETRY_ATTEMPTS) {
+      attempts += 1;
+      const guarded = await this.runWithLockHeartbeat(`tick:${dateKey}:${ctx.companyId}:${ctx.branchId}`, async () => this.batch.run({
+        ctx,
+        dateKeys: [dateKey],
+        triggerType: 'SCHEDULED',
+        clientRequestId: `SCHEDULED:${dateKey}:${ctx.companyId}:${ctx.branchId}`,
+      }));
+      if (guarded.heartbeatFailed) {
+        lastError = guarded.error || 'LOCK_HEARTBEAT_LOST';
+        // Heartbeat loss must be auditable per branch/day, not only a return value.
+        await this.persistDecision(ctx, dateKey, 'HEARTBEAT_LOST', lastError, now).catch(() => undefined);
+        return { companyId: ctx.companyId, branchId: ctx.branchId, dateKey, status: 'HEARTBEAT_LOST', attempts, error: lastError };
+      }
+      if (guarded.value) {
+        final = guarded.value;
+        const status = String((final as any).status ?? 'UNKNOWN');
+        if (status === 'FAILED' || status === 'COMPLETED_WITH_ERRORS') {
+          lastError = status;
+          if (attempts < MAX_SCHEDULER_RETRY_ATTEMPTS) {
+            await new Promise((r) => setTimeout(r, 250 * attempts));
+            continue;
+          }
+        }
+        break;
+      }
+      lastError = guarded.error || 'RUN_FAILED';
+      if (attempts < MAX_SCHEDULER_RETRY_ATTEMPTS) await new Promise((r) => setTimeout(r, 250 * attempts));
+    }
+    const status = String((final as any)?.status ?? (lastError ? 'FAILED' : 'UNKNOWN'));
+    await this.persistDecision(ctx, dateKey, status === 'COMPLETED' ? 'RUN_ACCEPTED' : 'RUN_FAILED', lastError ?? null, now);
+    return {
+      companyId: ctx.companyId,
+      branchId: ctx.branchId,
+      dateKey,
+      status,
+      runId: (final as any)?.id,
+      attempts,
+      error: lastError,
+    };
   }
 
   async tick(reason: 'STARTUP' | 'INTERVAL' | 'MANUAL' = 'MANUAL') {
@@ -177,7 +363,9 @@ export class PerformanceDailySchedulerService implements OnModuleInit, OnModuleD
     try {
       lockHeld = await this.acquireLock(reason);
       if (!lockHeld) return { status: 'SKIPPED_LOCKED' as const, ownerInstanceId: this.ownerInstanceId };
-      await this.batch.recoverStaleRuns().catch((e) => this.logger.warn(`Stale run recovery failed: ${String((e as any)?.message || e)}`));
+      const now = await this.serverNow();
+      const stale = await this.batch.recoverStaleRuns();
+      if ((stale as any)?.error) return { status: 'FAILED' as const, error: (stale as any).error, ownerInstanceId: this.ownerInstanceId };
       const contexts = await this.enumerateContexts();
       const results: Array<{ companyId: string; branchId: string; dateKey: string; status: string; runId?: string; attempts?: number; error?: string }> = [];
       for (const ctx of contexts) {
@@ -187,55 +375,32 @@ export class PerformanceDailySchedulerService implements OnModuleInit, OnModuleD
           results.push({ companyId: ctx.companyId, branchId: ctx.branchId, dateKey: '', status: 'LOCK_LOST' });
           break;
         }
-        let businessTimezone = 'UTC';
-        try { businessTimezone = await resolveBusinessTimezone(this.prisma, ctx); } catch (e: any) { this.logger.warn(`Timezone resolve failed for ${ctx.companyId}/${ctx.branchId}: ${String((e as any)?.message || e)}`); continue; }
-        const dateKey = previousClosedBusinessDayKey(new Date(), businessTimezone);
-        const closed = await this.isBusinessDayClosed(ctx, dateKey, businessTimezone);
-        if (!closed.closed) {
-          results.push({ companyId: ctx.companyId, branchId: ctx.branchId, dateKey, status: `SKIPPED_${closed.reason || 'NOT_CLOSED'}` });
+        let businessTimezone: string;
+        try {
+          businessTimezone = await resolveBusinessTimezone(this.prisma, ctx);
+        } catch (e: any) {
+          const message = String((e as any)?.message || e).slice(0, 200);
+          await this.persistDecision(ctx, 'UNKNOWN', 'BLOCKED', `TIMEZONE_UNAVAILABLE:${message}`, now).catch(() => undefined);
+          results.push({ companyId: ctx.companyId, branchId: ctx.branchId, dateKey: '', status: 'BLOCKED_TIMEZONE_UNAVAILABLE', error: message });
           continue;
         }
-        let attempts = 0;
-        let final: any = null;
-        let lastError: string | undefined;
-        while (attempts < MAX_SCHEDULER_RETRY_ATTEMPTS) {
-          attempts += 1;
-          try {
-            const run = await this.batch.run({
-              ctx,
-              dateKeys: [dateKey],
-              triggerType: 'SCHEDULED',
-              clientRequestId: `SCHEDULED:${dateKey}:${ctx.companyId}:${ctx.branchId}`,
-            });
-            final = run;
-            const status = String((run as any).status ?? 'UNKNOWN');
-            // Idempotent completed is fine; failed with errors may be retried on next tick by same deterministic request? batch returns existing.
-            if (status === 'FAILED' || status === 'COMPLETED_WITH_ERRORS') {
-              lastError = status;
-              if (attempts < MAX_SCHEDULER_RETRY_ATTEMPTS) {
-                await new Promise((r) => setTimeout(r, 250 * attempts));
-                continue;
-              }
-            }
+        const dateKey = previousClosedBusinessDayKey(now, businessTimezone);
+        results.push(await this.processDate(ctx, dateKey, businessTimezone, now, 'CURRENT'));
+        for (const missedKey of this.missedDayKeys(dateKey, businessTimezone)) {
+          const recoveryRenewed = await this.renewLock(`recovery:${ctx.companyId}:${ctx.branchId}:${missedKey}`);
+          if (!recoveryRenewed) {
+            results.push({ companyId: ctx.companyId, branchId: ctx.branchId, dateKey: missedKey, status: 'LOCK_LOST' });
             break;
-          } catch (error: any) {
-            lastError = String((error as any)?.message || error);
-            this.logger.error(`Scheduler branch run failed company=${ctx.companyId} branch=${ctx.branchId} date=${dateKey} attempt=${attempts}: ${lastError}`);
-            if (attempts < MAX_SCHEDULER_RETRY_ATTEMPTS) await new Promise((r) => setTimeout(r, 250 * attempts));
           }
+          results.push(await this.processDate(ctx, missedKey, businessTimezone, now, 'RECOVERY'));
         }
-        results.push({
-          companyId: ctx.companyId,
-          branchId: ctx.branchId,
-          dateKey,
-          status: String((final as any)?.status ?? (lastError ? 'FAILED' : 'UNKNOWN')),
-          runId: (final as any)?.id,
-          attempts,
-          error: lastError,
-        });
       }
       this.logger.log(`Scheduler tick ${reason} contexts=${contexts.length} completed owner=${this.ownerInstanceId}.`);
       return { status: 'COMPLETED' as const, contexts: contexts.length, results, ownerInstanceId: this.ownerInstanceId };
+    } catch (e: any) {
+      const message = String((e as any)?.message || e).slice(0, 200);
+      this.logger.error(`Scheduler tick ${reason} failed owner=${this.ownerInstanceId}: ${message}`);
+      return { status: 'FAILED' as const, error: message, ownerInstanceId: this.ownerInstanceId };
     } finally {
       if (lockHeld) await this.releaseLock(`tick:${reason}:done`).catch(() => undefined);
       this.ticking = false;

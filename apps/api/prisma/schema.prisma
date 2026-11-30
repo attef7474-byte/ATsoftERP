@@ -7057,6 +7057,8 @@ model EmployeePerformanceDailyResult {
   sourceWindowStart              DateTime                               @db.DateTime2
   sourceWindowEnd                DateTime                               @db.DateTime2
   sourceFingerprint              String                                 @db.NVarChar(128)
+  /** P4-FINAL-02: DB-authoritative snapshot timestamp of all source reads for this revision. */
+  snapshotAt                     DateTime?                              @db.DateTime2
   recalculationReason            String?                                @db.NVarChar(100)
   supersedesId                   String?                                @db.NVarChar(200)
   supersedes                     EmployeePerformanceDailyResult?        @relation("PerformanceDailyRevision", fields: [supersedesId], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -7138,4 +7140,89 @@ model EmployeePerformanceEvidenceReference {
   @@index([dailyResultId], map: "p4_evidence_daily_ix")
   @@index([companyId, sourceType, sourceId], map: "p4_evidence_source_ix")
   @@map("performance_evidence_references")
+}
+
+// P4-FINAL-01: bounded, DB-backed evidence staging. At most one bounded page is held in
+// application memory; publication is atomic with the daily result transaction.
+model PerformanceEvidenceStagingBatch {
+  id          String    @id @default(cuid()) @db.NVarChar(200)
+  stagingKey  String    @db.NVarChar(300)
+  runId       String    @db.NVarChar(200)
+  companyId   String    @db.NVarChar(1000)
+  branchId    String    @db.NVarChar(1000)
+  kpiCode     String    @db.NVarChar(100)
+  kpiId       String    @db.NVarChar(1000)
+  batchIndex  Int
+  rowCount    Int
+  payloadJson String    @db.NVarChar(Max)
+  payloadHash String    @db.NVarChar(64)
+  status      String    @default("STAGED") @db.NVarChar(30)
+  createdAt   DateTime  @default(now()) @db.DateTime2
+  updatedAt   DateTime  @updatedAt @db.DateTime2
+  consumedAt  DateTime? @db.DateTime2
+
+  @@unique([stagingKey, kpiCode, batchIndex], map: "p4_evidence_stage_uq")
+  @@index([stagingKey, status, batchIndex], map: "p4_evidence_stage_lookup_ix")
+  @@index([runId, status], map: "p4_evidence_stage_run_ix")
+  @@index([createdAt, status], map: "p4_evidence_stage_expiry_ix")
+  @@map("performance_evidence_staging_batches")
+}
+
+// P4-FINAL-03: authoritative retry lineage. Attempts are allocated atomically from
+// persisted parent/previous relationships, never from clientRequestId string matching.
+model PerformanceDailyRetryAttempt {
+  id                String    @id @default(cuid()) @db.NVarChar(200)
+  companyId         String    @db.NVarChar(1000)
+  branchId          String    @db.NVarChar(1000)
+  parentRunId       String    @db.NVarChar(200)
+  previousRunId     String    @db.NVarChar(200)
+  runId             String    @unique(map: "performance_daily_retry_attempts_runId_uq") @db.NVarChar(200)
+  attemptNumber     Int
+  requestKeyHash    String    @unique(map: "performance_daily_retry_attempts_requestKeyHash_uq") @db.NVarChar(128)
+  clientRequestId   String    @db.NVarChar(300)
+  status            String    @default("ALLOCATED") @db.NVarChar(30)
+  metadataJson      String?   @db.NVarChar(4000)
+  createdAt         DateTime  @default(now()) @db.DateTime2
+  completedAt       DateTime? @db.DateTime2
+
+  @@unique([parentRunId, attemptNumber], map: "p4_retry_lineage_uq")
+  @@unique([companyId, branchId, clientRequestId], map: "p4_retry_client_request_uq")
+  @@index([companyId, branchId, parentRunId], map: "p4_retry_scope_ix")
+  @@map("performance_daily_retry_attempts")
+}
+
+// P4-FINAL-03: durable per-employee outcomes support selective retry of failed work only.
+model PerformanceDailyEmployeeOutcome {
+  id                  String   @id @default(cuid()) @db.NVarChar(200)
+  runId               String   @db.NVarChar(200)
+  companyId           String   @db.NVarChar(1000)
+  branchId            String   @db.NVarChar(1000)
+  operationalPersonId String   @db.NVarChar(1000)
+  dateKey             String   @db.NVarChar(10)
+  status              String   @db.NVarChar(30)
+  errorCode           String?  @db.NVarChar(100)
+  resultId            String?  @db.NVarChar(200)
+  retryable           Boolean  @default(false)
+  attempts            Int      @default(1)
+  createdAt           DateTime @default(now()) @db.DateTime2
+
+  @@unique([runId, operationalPersonId, dateKey], map: "p4_employee_outcome_uq")
+  @@index([companyId, branchId, runId, status], map: "p4_employee_outcome_scope_ix")
+  @@map("performance_daily_employee_outcomes")
+}
+
+// P4-FINAL-04: durable closure decision for every branch/day, including fail-closed failures.
+model PerformanceSchedulerDecision {
+  id              String   @id @default(cuid()) @db.NVarChar(200)
+  companyId       String   @db.NVarChar(1000)
+  branchId        String   @db.NVarChar(1000)
+  dateKey         String   @db.NVarChar(10)
+  decision        String   @db.NVarChar(50)
+  reason          String?  @db.NVarChar(200)
+  ownerInstanceId String?  @db.NVarChar(200)
+  snapshotAt      DateTime? @db.DateTime2
+  createdAt       DateTime @default(now()) @db.DateTime2
+
+  @@index([companyId, branchId, dateKey], map: "p4_scheduler_decision_ix")
+  @@map("performance_scheduler_decisions")
 }

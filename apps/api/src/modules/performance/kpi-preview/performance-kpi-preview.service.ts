@@ -9,10 +9,10 @@ import { KpiPreviewStatus } from '../kpis/performance-kpi.constants';
 import { aggregateFactor, availabilityFactor, computeFactor, decimal, idealRatePerHour, oeeProduct, performanceFactor, qualityFactor } from '../../factory/production-analytics/oee-formula.util';
 import { clampToPeriod, intersectionMinutes, mergeIntervals, totalDurationMinutes } from '../../factory/production-analytics/downtime-union.util';
 import { deriveRunTotals } from '../../factory/production-runs/production-runs.util';
-import { createEvidenceHasher, stableStringify } from '../daily/performance-daily.util';
+import { createEvidenceHasher, evidencePayloadHash, stableStringify, truncatedEvidenceFingerprint } from '../daily/performance-daily.util';
 
 export type Evidence = { sourceType: string; sourceId: string; sourceNumber?: string | null; occurredAt?: string | null; contribution?: any; context?: any };
-export type EvidenceSinkMeta = { kpiCode?: string; kpiId?: string; dailyResultId?: string };
+export type EvidenceSinkMeta = { kpiCode?: string; kpiId?: string; dailyResultId?: string; batchHash?: string; rowCount?: number };
 export type EvidenceSink = {
   push(batch: Evidence[], meta?: EvidenceSinkMeta): Promise<void> | void;
   abort?(meta?: EvidenceSinkMeta): Promise<void> | void;
@@ -37,14 +37,12 @@ export class PerformanceKpiPreviewService {
   private readonly EVIDENCE_SINK_BATCH = 500;
   constructor(private prisma: PrismaService, private contextService: PerformanceContextService) {}
 
-  private async getSnapshotAt(): Promise<Date> {
-    try {
-      const rows: any[] = await (this.prisma as any).$queryRawUnsafe('SELECT SYSUTCDATETIME() AS snapshotAt');
-      const v = rows?.[0]?.snapshotAt;
-      const d = v instanceof Date ? v : new Date(v);
-      if (!Number.isNaN(d.getTime())) return d;
-    } catch {}
-    return new Date();
+  private async getSnapshotAt(db: any = this.prisma): Promise<Date> {
+    const rows: any[] = await db.$queryRawUnsafe('SELECT SYSUTCDATETIME() AS snapshotAt');
+    const v = rows?.[0]?.snapshotAt;
+    const d = v instanceof Date ? v : new Date(v);
+    if (Number.isNaN(d.getTime())) throw new Error('SNAPSHOT_TIME_UNAVAILABLE');
+    return d;
   }
 
   private async streamByCursor<T extends { id: string }>(args: {
@@ -84,7 +82,7 @@ export class PerformanceKpiPreviewService {
         if (sinkBuffer.length >= this.EVIDENCE_SINK_BATCH) {
           const batch = sinkBuffer;
           sinkBuffer = [];
-          await sink.push(batch);
+          await sink.push(batch, { batchHash: evidencePayloadHash(batch), rowCount: batch.length });
         }
       }
     };
@@ -92,7 +90,7 @@ export class PerformanceKpiPreviewService {
       if (sink && sinkBuffer.length) {
         const batch = sinkBuffer;
         sinkBuffer = [];
-        await sink.push(batch);
+        await sink.push(batch, { batchHash: evidencePayloadHash(batch), rowCount: batch.length });
       }
     };
     const abort = async () => {
@@ -132,41 +130,41 @@ export class PerformanceKpiPreviewService {
     };
   }
 
-  private async getKpi(companyId: string, code: string) {
-    const kpi = await this.prisma.performanceKpiDefinition.findFirst({ where: { companyId, code: code.trim().toUpperCase(), deletedAt: null } });
+  private async getKpi(companyId: string, code: string, db: any = this.prisma) {
+    const kpi = await db.performanceKpiDefinition.findFirst({ where: { companyId, code: code.trim().toUpperCase(), deletedAt: null } });
     if (!kpi) throw new NotFoundException({ messageKey: 'performance.kpiNotFound', message: 'KPI definition not found' });
     return kpi;
   }
 
-  private async isEligible(profileId: string | null, kpiId: string, companyId: string, at: Date) {
+  private async isEligible(profileId: string | null, kpiId: string, companyId: string, at: Date, db: any = this.prisma) {
     if (!profileId) return false;
-    const row = await this.prisma.performanceProfileKpiEligibility.findFirst({ where: { companyId, performanceProfileId: profileId, kpiDefinitionId: kpiId, deletedAt: null, isEnabled: true, AND: [ { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] }, { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] } ] } });
+    const row = await db.performanceProfileKpiEligibility.findFirst({ where: { companyId, performanceProfileId: profileId, kpiDefinitionId: kpiId, deletedAt: null, isEnabled: true, AND: [ { OR: [{ effectiveFrom: null }, { effectiveFrom: { lte: at } }] }, { OR: [{ effectiveTo: null }, { effectiveTo: { gt: at } }] } ] } });
     return !!row;
   }
 
-  async preview(dto: PreviewPerformanceKpiDto & { collectAllEvidence?: boolean; evidenceSink?: EvidenceSink; snapshotAt?: Date | string | null }, ctx: ActiveOperationalContext) {
+  async preview(dto: PreviewPerformanceKpiDto & { collectAllEvidence?: boolean; evidenceSink?: EvidenceSink; snapshotAt?: Date | string | null }, ctx: ActiveOperationalContext, db: any = this.prisma) {
     const { from, to } = this.window(dto);
     const requested = Math.max(1, Number(dto.evidenceLimit ?? 20));
     const collectAllEvidence = dto.collectAllEvidence === true || requested >= 9999;
     const displayLimit = collectAllEvidence ? 200 : Math.min(200, requested);
-    const snapshotAt = dto.snapshotAt ? new Date(dto.snapshotAt) : await this.getSnapshotAt();
-    const personCtx = await this.contextService.resolve(dto.operationalPersonId, ctx, to);
-    const kpi = await this.getKpi(ctx.companyId, dto.kpiCode);
+    const snapshotAt = dto.snapshotAt ? new Date(dto.snapshotAt) : await this.getSnapshotAt(db);
+    const personCtx = await this.contextService.resolve(dto.operationalPersonId, ctx, to, db);
+    const kpi = await this.getKpi(ctx.companyId, dto.kpiCode, db);
     const employee = personCtx.employee;
     const profile = personCtx.performanceProfile;
 
     if (!kpi.isActive || kpi.status !== 'ACTIVE') {
       const r = this.baseResult(employee, profile, kpi, from, to, 'CONFIGURATION_MISSING', 'KPI is not active.');
       r.snapshotAt = snapshotAt.toISOString(); r.evidenceComplete = true; r.evidenceTruncated = false;
-      r.evidenceFingerprint = { sha256: createEvidenceHasher().digest().sha256, count: 0 };
+      r.evidenceFingerprint = truncatedEvidenceFingerprint();
       return r;
     }
 
-    const eligible = await this.isEligible(profile?.id ?? null, kpi.id, ctx.companyId, to);
+    const eligible = await this.isEligible(profile?.id ?? null, kpi.id, ctx.companyId, to, db);
     if (!eligible) {
       const r = this.baseResult(employee, profile, kpi, from, to, 'NOT_APPLICABLE', 'KPI is not eligible for the employee performance profile in this period.', { dataQuality: { issues: ['notEligibleForProfile'], notes: ['Assign KPI eligibility to the resolved performance profile to enable calculation.'] } });
       r.snapshotAt = snapshotAt.toISOString(); r.evidenceComplete = true; r.evidenceTruncated = false;
-      r.evidenceFingerprint = { sha256: createEvidenceHasher().digest().sha256, count: 0 };
+      r.evidenceFingerprint = truncatedEvidenceFingerprint();
       return r;
     }
 
@@ -174,11 +172,11 @@ export class PerformanceKpiPreviewService {
     if (!handler) {
       const r = this.baseResult(employee, profile, kpi, from, to, 'SOURCE_UNAVAILABLE', 'No source adapter is registered for this KPI code.', { dataQuality: { issues: ['sourceAdapterMissing'], notes: [`sourceContractKey=${kpi.sourceContractKey}`] } });
       r.snapshotAt = snapshotAt.toISOString(); r.evidenceComplete = true; r.evidenceTruncated = false;
-      r.evidenceFingerprint = { sha256: createEvidenceHasher().digest().sha256, count: 0 };
+      r.evidenceFingerprint = truncatedEvidenceFingerprint();
       return r;
     }
 
-    const result = await handler({ dto, ctx, from, to, employee, profile, kpi, personCtx, evidenceLimit: displayLimit, collectAllEvidence, evidenceSink: dto.evidenceSink, snapshotAt });
+    const result = await handler({ dto, ctx, from, to, employee, profile, kpi, personCtx, evidenceLimit: displayLimit, collectAllEvidence, evidenceSink: dto.evidenceSink, snapshotAt, db });
     if (!collectAllEvidence && result.evidence.length > displayLimit) result.evidence = result.evidence.slice(0, displayLimit);
     if (!result.snapshotAt) result.snapshotAt = snapshotAt.toISOString();
     if (result.evidenceComplete === undefined) result.evidenceComplete = result.evidenceTruncated !== true;
@@ -210,12 +208,12 @@ export class PerformanceKpiPreviewService {
     return { userIds: [] as string[], personnelId };
   }
 
-  private async maintResponseTime({ ctx, from, to, employee, profile, kpi, personCtx, evidenceSink, evidenceLimit }: any): Promise<PreviewResult> {
+  private async maintResponseTime({ ctx, from, to, employee, profile, kpi, personCtx, evidenceSink, evidenceLimit, db }: any): Promise<PreviewResult> {
     const base = this.baseResult(employee, profile, kpi, from, to, 'INSUFFICIENT_DATA', 'No calculable response-time evidence for this employee in the selected period.');
     const collector = this.newEvidenceCollector(evidenceSink, evidenceLimit);
     const values: number[] = [];
     const excludedReasons: Record<string, number> = {};
-    const person = await this.prisma.operationalPerson.findFirst({ where: { id: employee.id }, select: { userId: true } });
+    const person = await db.operationalPerson.findFirst({ where: { id: employee.id }, select: { userId: true } });
     const userId = person?.userId;
     if (!userId) {
       base.status = 'ATTRIBUTION_AMBIGUOUS';
@@ -227,7 +225,7 @@ export class PerformanceKpiPreviewService {
     }
 
     const stream = await this.streamByCursor({
-      fetch: (cursor) => this.prisma.downtimeLog.findMany({
+      fetch: (cursor) => db.downtimeLog.findMany({
         where: {
           cancelledAt: null, corrections: { none: {} },
           machine: { companyId: ctx.companyId, OR: [{ branchId: ctx.branchId }, { branchId: null }] },
@@ -259,7 +257,7 @@ export class PerformanceKpiPreviewService {
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: stream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }
@@ -284,12 +282,12 @@ export class PerformanceKpiPreviewService {
     return base;
   }
 
-  private async maintRepairTime({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit }: any): Promise<PreviewResult> {
+  private async maintRepairTime({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit, db }: any): Promise<PreviewResult> {
     const base = this.baseResult(employee, profile, kpi, from, to, 'INSUFFICIENT_DATA', 'No calculable repair-time evidence for this employee in the selected period.');
     const collector = this.newEvidenceCollector(evidenceSink, evidenceLimit);
     const values: number[] = [];
     const excludedReasons: Record<string, number> = {};
-    const person = await this.prisma.operationalPerson.findFirst({ where: { id: employee.id }, select: { userId: true } });
+    const person = await db.operationalPerson.findFirst({ where: { id: employee.id }, select: { userId: true } });
     const userId = person?.userId;
     if (!userId) {
       base.status = 'ATTRIBUTION_AMBIGUOUS';
@@ -301,7 +299,7 @@ export class PerformanceKpiPreviewService {
     }
 
     const stream = await this.streamByCursor({
-      fetch: (cursor) => this.prisma.downtimeLog.findMany({
+      fetch: (cursor) => db.downtimeLog.findMany({
         where: {
           cancelledAt: null, corrections: { none: {} },
           machine: { companyId: ctx.companyId, OR: [{ branchId: ctx.branchId }, { branchId: null }] },
@@ -333,7 +331,7 @@ export class PerformanceKpiPreviewService {
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: stream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }
@@ -353,10 +351,10 @@ export class PerformanceKpiPreviewService {
     return base;
   }
 
-  private async maintRepeatFailureRate({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit }: any): Promise<PreviewResult> {
+  private async maintRepeatFailureRate({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit, db }: any): Promise<PreviewResult> {
     const base = this.baseResult(employee, profile, kpi, from, to, 'INSUFFICIENT_DATA', 'No eligible responsible-asset repeat-failure evidence in the selected period.');
     const collector = this.newEvidenceCollector(evidenceSink, evidenceLimit);
-    const personnel = await this.prisma.maintenancePersonnel.findFirst({ where: { operationalPersonId: employee.id, isActive: true }, select: { id: true } });
+    const personnel = await db.maintenancePersonnel.findFirst({ where: { operationalPersonId: employee.id, isActive: true }, select: { id: true } });
     if (!personnel) {
       base.status = 'NOT_APPLICABLE';
       base.explanation = 'Employee is not an active maintenance personnel record; responsible-asset repeat failure rate is not applicable.';
@@ -365,11 +363,11 @@ export class PerformanceKpiPreviewService {
       base.evidenceComplete = true;
       return base;
     }
-    const responsibilities = await this.prisma.machineResponsibilityAssignment.findMany({
+    const responsibilities = await db.machineResponsibilityAssignment.findMany({
       where: { maintenancePersonnelId: personnel.id, status: 'ACTIVE', startDate: { lte: to }, OR: [{ endDate: null }, { endDate: { gt: from } }] },
       select: { id: true, machineId: true, startDate: true, endDate: true },
     });
-    const machineIds = [...new Set(responsibilities.map(r => r.machineId).filter(Boolean))] as string[];
+    const machineIds = [...new Set(responsibilities.map((r: any) => r.machineId).filter(Boolean))] as string[];
     if (machineIds.length === 0) {
       base.status = 'INSUFFICIENT_DATA';
       base.explanation = 'No active machine responsibility assignments overlap the selected period.';
@@ -381,7 +379,7 @@ export class PerformanceKpiPreviewService {
     const excludedReasons: Record<string, number> = {};
     let total = 0; let repeat = 0;
     const stream = await this.streamByCursor({
-      fetch: (cursor) => this.prisma.downtimeLog.findMany({
+      fetch: (cursor) => db.downtimeLog.findMany({
         where: { cancelledAt: null, corrections: { none: {} }, machineId: { in: machineIds }, machine: { companyId: ctx.companyId, OR: [{ branchId: ctx.branchId }, { branchId: null }] }, startTime: { gte: from, lt: to } },
         select: { id: true, machineId: true, startTime: true, isRepeatFailure: true, reason: true },
         orderBy: [{ id: 'asc' }],
@@ -390,7 +388,7 @@ export class PerformanceKpiPreviewService {
       }) as any,
       onBatch: async (batch: any[]) => {
         for (const log of batch) {
-          const covered = responsibilities.some(r => r.machineId === log.machineId && r.startDate <= log.startTime && (!r.endDate || r.endDate > log.startTime));
+          const covered = responsibilities.some((r: any) => r.machineId === log.machineId && r.startDate <= log.startTime && (!r.endDate || r.endDate > log.startTime));
           if (!covered) { excludedReasons['outsideResponsibilityWindow'] = (excludedReasons['outsideResponsibilityWindow'] || 0) + 1; continue; }
           total += 1;
           const isRepeat = log.isRepeatFailure === true;
@@ -404,7 +402,7 @@ export class PerformanceKpiPreviewService {
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: stream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }
@@ -434,6 +432,7 @@ export class PerformanceKpiPreviewService {
     from: Date,
     to: Date,
     onBatch: (batch: any[]) => Promise<void> | void,
+    db: any = this.prisma,
   ): Promise<{ count: number; truncated: boolean; hardMaxExceeded: boolean }> {
     const where = {
       companyId: ctx.companyId, branchId: ctx.branchId,
@@ -454,7 +453,7 @@ export class PerformanceKpiPreviewService {
       outputEvents: { select: { id: true, occurredAt: true, eventType: true, classification: true, quantity: true, goodQuantity: true, rejectQuantity: true, correctsEventId: true, measurementPointId: true, measurementPoint: { select: { isAuthoritativeFinal: true } } } },
     };
     return this.streamByCursor({
-      fetch: (cursor) => this.prisma.productionRun.findMany({
+      fetch: (cursor) => db.productionRun.findMany({
         where,
         include,
         orderBy: [{ id: 'asc' }],
@@ -509,7 +508,7 @@ export class PerformanceKpiPreviewService {
     return { plannedMinutes, unplannedDowntimeMinutes, operatingMinutes, idealOutput, totalOutput, goodOutput, rejectOutput, availability, performance, quality, oee };
   }
 
-  private async prodOeeFactor({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit }: any, kind: 'OEE' | 'AVAILABILITY' | 'PERFORMANCE' | 'QUALITY'): Promise<PreviewResult> {
+  private async prodOeeFactor({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit, db }: any, kind: 'OEE' | 'AVAILABILITY' | 'PERFORMANCE' | 'QUALITY'): Promise<PreviewResult> {
     const base = this.baseResult(employee, profile, kpi, from, to, 'INSUFFICIENT_DATA', `No eligible production runs attributed to this employee in the selected period.`);
     const collector = this.newEvidenceCollector(evidenceSink, evidenceLimit);
     let planned = new Prisma.Decimal(0), operating = new Prisma.Decimal(0), total = new Prisma.Decimal(0), good = new Prisma.Decimal(0), ideal = new Prisma.Decimal(0);
@@ -521,13 +520,13 @@ export class PerformanceKpiPreviewService {
         runCount += 1;
         await collector.push({ sourceType: 'ProductionRun', sourceId: run.id, sourceNumber: run.runNumber, occurredAt: run.startedAt?.toISOString() ?? null, contribution: { plannedMinutes: m.plannedMinutes.toString(), operatingMinutes: m.operatingMinutes.toString(), totalOutput: m.totalOutput.toString(), goodOutput: m.goodOutput.toString(), idealOutput: m.idealOutput.toString() }, context: { order: (run as any).productionOrder?.orderNumber, line: (run as any).productionLine?.code } });
       }
-    });
+    }, db);
     if (stream.hardMaxExceeded) {
       await collector.abort();
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: stream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }
@@ -564,7 +563,7 @@ export class PerformanceKpiPreviewService {
     return base;
   }
 
-  private async prodOutput({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit }: any, mode: 'TOTAL' | 'GOOD'): Promise<PreviewResult> {
+  private async prodOutput({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit, db }: any, mode: 'TOTAL' | 'GOOD'): Promise<PreviewResult> {
     const base = this.baseResult(employee, profile, kpi, from, to, 'INSUFFICIENT_DATA', 'No eligible production output attributed to this employee in the selected period.');
     const collector = this.newEvidenceCollector(evidenceSink, evidenceLimit);
     let sum = new Prisma.Decimal(0);
@@ -577,13 +576,13 @@ export class PerformanceKpiPreviewService {
         runCount += 1;
         await collector.push({ sourceType: 'ProductionRun', sourceId: run.id, sourceNumber: run.runNumber, occurredAt: run.startedAt?.toISOString() ?? null, contribution: { value: val.toString() }, context: { line: (run as any).productionLine?.code } });
       }
-    });
+    }, db);
     if (stream.hardMaxExceeded) {
       await collector.abort();
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: stream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }
@@ -601,7 +600,7 @@ export class PerformanceKpiPreviewService {
     return base;
   }
 
-  private async prodRejectRate({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit }: any): Promise<PreviewResult> {
+  private async prodRejectRate({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit, db }: any): Promise<PreviewResult> {
     const base = this.baseResult(employee, profile, kpi, from, to, 'INSUFFICIENT_DATA', 'No eligible production output attributed to this employee in the selected period.');
     const collector = this.newEvidenceCollector(evidenceSink, evidenceLimit);
     let total = new Prisma.Decimal(0), reject = new Prisma.Decimal(0);
@@ -613,13 +612,13 @@ export class PerformanceKpiPreviewService {
         runCount += 1;
         await collector.push({ sourceType: 'ProductionRun', sourceId: run.id, sourceNumber: run.runNumber, occurredAt: run.startedAt?.toISOString() ?? null, contribution: { totalOutput: m.totalOutput.toString(), rejectOutput: m.rejectOutput.toString() }, context: { line: (run as any).productionLine?.code } });
       }
-    });
+    }, db);
     if (stream.hardMaxExceeded) {
       await collector.abort();
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: stream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }
@@ -638,7 +637,7 @@ export class PerformanceKpiPreviewService {
     return base;
   }
 
-  private async prodWasteRate({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit }: any): Promise<PreviewResult> {
+  private async prodWasteRate({ ctx, from, to, employee, profile, kpi, evidenceSink, evidenceLimit, db }: any): Promise<PreviewResult> {
     const base = this.baseResult(employee, profile, kpi, from, to, 'INSUFFICIENT_DATA', 'No eligible production loss events attributed to this employee in the selected period.');
     const collector = this.newEvidenceCollector(evidenceSink, evidenceLimit);
     let total = new Prisma.Decimal(0);
@@ -649,20 +648,20 @@ export class PerformanceKpiPreviewService {
         total = total.plus(m.totalOutput);
         runCount += 1;
       }
-    });
+    }, db);
     if (runStream.hardMaxExceeded) {
       await collector.abort();
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: runStream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }
     let waste = new Prisma.Decimal(0);
     let lossCount = 0;
     const lossStream = await this.streamByCursor({
-      fetch: (cursor) => this.prisma.productionLossQuantityEvent.findMany({
+      fetch: (cursor) => db.productionLossQuantityEvent.findMany({
         where: {
           companyId: ctx.companyId, branchId: ctx.branchId,
           productionRun: { is: { companyId: ctx.companyId, branchId: ctx.branchId, operationalPersonId: employee.id, OR: [
@@ -690,7 +689,7 @@ export class PerformanceKpiPreviewService {
       base.status = 'SOURCE_UNAVAILABLE';
       base.explanation = 'Evidence hard safety ceiling reached; refusing truncation.';
       base.dataQuality.issues.push('evidenceHardMaxExceeded');
-      base.evidenceFingerprint = { sha256: collector.digest().sha256, count: lossStream.count };
+      base.evidenceFingerprint = truncatedEvidenceFingerprint();
       base.evidenceComplete = false; base.evidenceTruncated = true;
       return base;
     }

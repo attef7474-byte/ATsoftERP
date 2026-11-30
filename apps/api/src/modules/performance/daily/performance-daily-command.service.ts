@@ -66,6 +66,26 @@ export class PerformanceDailyCommandService {
     });
   }
 
+  /** P4-FINAL-03: selectively retry only durable failed outcomes from an owned prior run. */
+  async retryFailed(dto: any, ctx: ActiveOperationalContext, userId?: string) {
+    const owned = await this.prisma.performanceCalculationRun.findFirst({
+      where: { id: dto?.retryOfRunId, companyId: ctx.companyId, branchId: ctx.branchId },
+      select: { id: true, dateFrom: true, dateTo: true, businessTimezone: true },
+    });
+    if (!owned) throw new NotFoundException({ messageKey: 'performance.runNotFoundInContext', message: 'Calculation run not found in active context' });
+    const businessTimezone = String((owned as any).businessTimezone || '') || await resolveBusinessTimezone(this.prisma, ctx);
+    const dateKeys = enumerateDates(localDateKey(owned.dateFrom, businessTimezone), localDateKey(owned.dateTo, businessTimezone));
+    return this.batch.run({
+      ctx,
+      dateKeys,
+      triggerType: 'MANUAL',
+      userId,
+      businessTimezone,
+      retryOfRunId: owned.id,
+      retryFailedOnly: dto?.retryFailedOnly !== false,
+    } as any);
+  }
+
   /** Read-only source-change detection for the daily result detail UI. */
   async sourceStatus(id: string, ctx: ActiveOperationalContext) {
     const owned = await this.prisma.employeePerformanceDailyResult.findFirst({

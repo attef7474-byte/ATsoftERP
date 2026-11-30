@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { PERFORMANCE_RECALCULATION_REASONS, PERFORMANCE_RESULT_STATUSES } from '../daily/performance-daily.constants';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -49,4 +49,9 @@ export class PerformanceRunQueryDto {
 
 export class ScheduledPerformanceDailyDto {
   @IsOptional() @Matches(DATE) performanceDate?: string;
+}
+
+export class RetryFailedPerformanceDailyDto {
+  @IsString() @MaxLength(200) retryOfRunId!: string;
+  @IsOptional() @IsBoolean() retryFailedOnly?: boolean;
 }
