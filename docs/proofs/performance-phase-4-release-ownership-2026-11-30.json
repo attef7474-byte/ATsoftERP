@@ -79,7 +79,8 @@
                           "publishedMain":  "f3cea8728aeb5d1c007f147141a267f28b0c85ea",
                           "closureCommit":  "f3cea8728aeb5d1c007f147141a267f28b0c85ea",
                           "publication":  "origin/main fast-forwarded f05dce72 -> f3cea872 on 2026-12-01; no force, rebase or merge-commit rewrite",
-                          "recordCommit":  "docs-only child of the closure commit containing this ownership release",
+                          "recordCommit":  "6b0091b64623c1efceaacd11486fc9191fb9f8f0",
+                          "tipNote":  "A final docs-only wording-correction commit is the tip of main; no application, migration or data change exists after f3cea872",
                           "verified":  {
                                            "headEqualsOriginMain":  true,
                                            "aheadBehind":  "0/0",

@@ -23,7 +23,7 @@ available; every material claim cites its evidence in section 79.
 
 | Token | Value |
 |---|---|
-| `PRODUCTION_READ_ONLY_PROOF` | `PASS` (7/7 executed checks; item 7 scope-limited, see section 46) |
+| `PRODUCTION_READ_ONLY_PROOF` | `PASS` (7/7 executed checks; the optional permission-denial item is scope-limited, see section 46) |
 | `MANDATORY_BROWSER_CHECKS` | `7/7` |
 | `FINAL_REPORT_SECTIONS` | `80` |
 | `PRODUCTION_DATA_MUTATIONS` | `0` (business/domain writes and test records; auth bookkeeping disclosed in section 49) |
@@ -318,8 +318,8 @@ tool. No debug port, no credential extraction, no browser-setting change, no tab
 restart. The page-scoped token was used only for in-page `fetch` calls and never returned or logged. The seven
 mandatory checks are: (1) daily list English/LTR, (2) daily list Arabic/RTL, (3) calculation-runs both locales,
 (4) KPI library both locales, (5) Network and Console, (6) scheduler disabled, (7) error contracts and
-authentication enforcement. All seven were executed (sections 38-45); the optional eighth item (permission denial)
-is addressed in section 46.
+authentication enforcement. All seven were executed (sections 38-45). The optional permission-denial item from the
+original checklist is not one of these seven executed checks; it is scope-limited and addressed in section 46.
 
 ## 38. Check 1 - daily list, English/LTR
 
@@ -637,7 +637,9 @@ was altered.
 was pushed first, then `HEAD:main` was pushed without force; no rebase, merge rewrite, reset or history rewrite
 occurred. After publication `HEAD` equals `origin/main`, ahead/behind is `0/0`, the working tree is clean, and
 `git -c core.whitespace=cr-at-eol diff --check` is clean. This ownership-release record is a docs-only child of
-`f3cea872`; its SHA and the published-main SHA are recorded in `finalGitState` of the ownership record.
+`f3cea872`; its SHA and the published-main SHA are recorded in `finalGitState` of the ownership record. A final
+docs-only wording-correction commit is the tip of `main`; its SHA is reported in the closure response and no
+application, migration or data change exists after `f3cea872`.
 
 ## 76. Merge policy compliance
 
