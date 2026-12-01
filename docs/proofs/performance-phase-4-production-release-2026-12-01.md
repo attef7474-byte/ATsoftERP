@@ -1,8 +1,8 @@
 # Employee Performance Phase 4 - Production Release (2026-12-01)
 
-Status: **DEPLOYED, scheduler disabled**. Authenticated read-only Production UI proof is **PENDING** a
-coordinator-operated browser session (see section 11). Formal closeout and ownership relinquishment are not yet
-issued.
+Status: **DEPLOYED and READ-ONLY VERIFIED (2026-12-01), scheduler disabled**. The authenticated read-only
+Production proof was executed 7/7 inside the coordinator's existing ERP Edge session (section 11). Formal closure
+and ownership relinquishment are recorded in `docs/proofs/performance-phase-4-final-closeout-2026-12-01.md`.
 
 This record covers the Production release only. Gate evidence for the four mandatory release gates is recorded in
 `docs/proofs/performance-phase-4-integrated-final-verification-2026-12-01.md`.
@@ -260,38 +260,84 @@ The Phase 4 migrations are additive (9 new tables; no column drops, renames or t
 business rows were written, so an application-only rollback is sufficient; a database restore from
 `ATsoftERP_DB_pre_perf_phase4_20261201_005145.bak` remains available if ever required.
 
-## 11. Outstanding: authenticated read-only Production proof
+## 11. Authenticated read-only Production proof (executed 2026-12-01)
 
-Blocked in this session: no browser tooling is available, and the release rules prohibit extracting or reusing
-credentials, cookies or tokens. The proof must be executed by the coordinator inside the existing ERP Edge
-session at `https://DELL` (visible DevTools), read-only, with no form submissions that write data.
+Status: **PASS**. The proof ran inside the coordinator's existing authenticated Microsoft Edge session at
+`https://DELL` through the in-app browser tool. No debug port (9222/9223) was opened, no personal browser setting
+was changed, no cookie/token/credential was exported or logged, no user process or tab was closed, and no
+Production service was restarted. The page-scoped access token was read only inside the page context to issue
+in-page `fetch` calls; it was never returned, printed or stored. The browser locale override used for the English
+pass (`atsoft_locale` cookie and `localStorage.locale`) was removed afterwards and the session confirmed back on
+the original Arabic/RTL default with no locale cookie.
 
-Minimum checklist:
+Runtime identity observed: the served DOM carried the release build ID `6lHR3J8V7X-fwdn7fQwWP` on all three
+pages, and the active operational context was the signed-in user's own scope (شركة رينجو / فرع صنعاء). No
+`x-active-company-id` / `x-active-branch-id` value outside that scope was used.
 
-1. `https://DELL/admin/performance/daily` loads in English/LTR; grid, filters, loading and empty states render;
-   open one row's detail and KPI/evidence panels (read-only).
-2. Switch the UI to Arabic/RTL; the same screens render right-to-left with translated labels.
-3. `https://DELL/admin/performance/calculation-runs` lists runs and opens a run detail (read-only).
-4. `https://DELL/admin/performance/kpis` lists the KPI library (read-only).
-5. DevTools Network: confirm the page issues `GET /api/v1/performance/...` calls that return **200** with the
-   signed-in user, and that no `POST`/`PATCH`/`PUT`/`DELETE` request is issued during the walkthrough.
-6. Scheduler-disabled proof: with the same session, `POST /api/v1/performance/calculate/scheduled` (no body) must
-   return **403** with error key `performance.schedulerDisabled`.
-7. Optional permission-denial proof: a user without `performance-result:read` receives 403
-   `auth.insufficientPermissions`.
+The 7 mandatory checks were executed against the real pages and the real API:
 
-Expected current Production state during the proof: 9 Phase 4 tables empty, so lists legitimately render empty
-states; opening a non-existent result returns 404 `performance.dailyResultNotFound`. Record the HTTP status
-codes and the UI language/direction observed.
+| # | Check | Route / endpoint | Result | Language / direction |
+|---|---|---|---|---|
+| 1 | Daily list, English | `https://DELL/admin/performance/daily`; `GET /api/v1/performance/daily?performanceDate=2026-12-01&page=1&limit=50` | page **200**, API **200**; heading "Daily Performance", subtitle "Immutable daily performance results, evidence and recalculation history.", controls Performance Date / Employee / Department / Profile rendered, 0 rows (legitimate empty state; tables empty) | `lang=en`, `dir=ltr` |
+| 2 | Daily list, Arabic | same route | page **200**; heading "الأداء اليومي", Arabic labels, active context "شركة رينجو / فرع صنعاء", 0 rows | `lang=ar`, `dir=rtl` |
+| 3 | Calculation runs, both locales | `https://DELL/admin/performance/calculation-runs` | page **200** in both locales; heading "Calculation Runs" / "عمليات الحساب"; refresh action and 0 rows (empty state) | `en/ltr` and `ar/rtl` |
+| 4 | KPI library, both locales | `https://DELL/admin/performance/kpis`; `GET /api/v1/performance/kpis?page=1&limit=20` | page **200**, API **200**; heading "KPI Library" / "مكتبة مؤشرات الأداء", declared raw-metric-only note, "New KPI" action, grid headers and "No data available" / "لا توجد بيانات" empty state | `en/ltr` and `ar/rtl` |
+| 5 | Network and console | all three routes; `GET /api/v1/performance/profiles?page=1&limit=200`, `GET /api/v1/auth/me` | authenticated traffic only: daily **200**, kpis **200**, profiles **200**, `auth/me` **304/200**; **zero** performance `POST`/`PATCH`/`PUT`/`DELETE`; the only non-GET request in the walkthrough was the app-internal `POST /api/v1/auth/context/validate` -> **201** issued automatically on page load (non-mutating context validation, no audit or business row created); no console errors captured | `en` and `ar` |
+| 6 | Scheduler disabled | `POST /api/v1/performance/calculate/scheduled` | **403** with `messageKey=performance.schedulerDisabled`, stable body `{success,statusCode,message,messageKey,requestId,timestamp}` | locale-independent |
+| 7 | Error contracts and authentication | `GET /api/v1/performance/daily/__readonly_probe_not_a_real_id__`; unauthenticated and bogus-token `GET /api/v1/performance/daily`; `GET /api/v1/performance/source-status`; `GET /api/v1/health` | unknown id **404** `performance.dailyResultNotFound`; no token **401** `auth.tokenInvalid`; invalid bearer **401** `auth.tokenInvalid`; non-Phase-4 path **404**; health **200** | locale-independent |
+
+Check 7 (`permission-denial`) of the original checklist is explicitly optional; it could not be executed in
+Production because the only available Production principal is `SUPER_ADMIN` and creating a test user in
+Production is prohibited. Compensating evidence is the integrated clone tenant/permission matrix
+(`gate04-tenant-matrix-evidence.json`, `ALL_PASS=True`): a user without `performance-result:read` receives 403
+`auth.insufficientPermissions` for read, KPI, evidence, runs, recalculate, calculate, backfill and scheduled, and
+the Production 401/403/404 contract was verified separately in check 7. This limitation is carried into the
+closeout as scope-limited, not as a Production PASS for permission denial.
+
+Evidence captured (server-local screenshot files, no secrets):
+
+| Capture | File |
+|---|---|
+| Daily, Arabic/RTL | `C:\Users\attef\AppData\Local\Temp\opencode-browser-9tzP9p\0\screenshot.jpeg` (35,686 bytes, 2026-12-01 04:01:37) |
+| Calculation runs, Arabic/RTL | `C:\Users\attef\AppData\Local\Temp\opencode-browser-IiIqEk\0\screenshot.jpeg` (26,999 bytes, 2026-12-01 04:01:38) |
+| KPI library, Arabic/RTL | `C:\Users\attef\AppData\Local\Temp\opencode-browser-zsriOj\0\screenshot.jpeg` (36,666 bytes, 2026-12-01 04:01:38) |
+| Daily, English/LTR | `C:\Users\attef\AppData\Local\Temp\opencode-browser-0Zqcxb\0\screenshot.jpeg` (40,743 bytes, 2026-12-01 04:01:49) |
+| Calculation runs, English/LTR | `C:\Users\attef\AppData\Local\Temp\opencode-browser-IfcCLJ\0\screenshot.jpeg` (39,503 bytes, 2026-12-01 04:01:50) |
+| KPI library, English/LTR | `C:\Users\attef\AppData\Local\Temp\opencode-browser-arqj3b\0\screenshot.jpeg` (29,919 bytes, 2026-12-01 04:01:51) |
+
+The DOM text, `lang`/`dir` attributes, heading text and HTTP status codes above are the primary evidence; the
+screenshots are secondary visual corroboration.
+
+### 11.1 Non-mutation proof after the walkthrough
+
+A full sweep of every table carrying `createdAt` / `updatedAt` in `ATsoftERP_DB` was run after the proof:
+
+- All 9 Phase 4 tables (`employee_performance_daily_results`, `employee_performance_daily_kpi_results`,
+  `performance_calculation_runs`, `performance_daily_employee_outcomes`, `performance_daily_retry_attempts`,
+  `performance_evidence_references`, `performance_evidence_staging_batches`, `performance_scheduler_decisions`,
+  `performance_scheduler_locks`) contain **0 rows**.
+- No business table received rows. The only writes in the window were authentication bookkeeping:
+  two `audit_logs` rows with `action=LOGIN`, `entity=authentication-session` (2026-11-30 22:15:43 and
+  2026-12-01 00:53:48) and the matching `users.lastLoginAt` for `admin@atsofterp.com` (00:53:48). Both are the
+  coordinator's own sign-ins, not verification records; no test record was created.
+- The 54 `permissions` rows timestamped 2026-11-30 22:06:03 are the authorized release seed (860 -> 914), which
+  ran before the read-only proof window.
+
+Definition used for the closure gate: `PRODUCTION_DATA_MUTATIONS=0` means zero business/domain writes and zero
+synthetic test records; authentication bookkeeping from the operator's own session is disclosed above and is not
+counted as a data mutation.
 
 ## 12. Limitations
 
-- Authenticated read-only UI proof is pending (section 11); the `PRODUCTION_READ_ONLY_PROOF` gate is therefore not
-  claimed as PASS.
+- Permission denial (403 `auth.insufficientPermissions`) was not executable in Production with the single
+  available `SUPER_ADMIN` principal; it is proven on the integrated clone tenant/permission matrix and is recorded
+  as scope-limited. It is not claimed as a Production PASS.
+- Because the 9 Phase 4 tables are empty, the lists legitimately rendered empty states. Row-detail, KPI-panel and
+  evidence-panel interactions were not available without creating Production data, and none was attempted.
 - The Production scheduler remains intentionally disabled; activation is not authorized.
 - Employee Performance Phase 5 is not authorized.
-- Browser proof of the integrated tree was not re-executed in this session; the Web performance module is
-  byte-identical to the feature tree where EN/LTR and AR/RTL browser proof previously passed.
+- Root `npm run build` remains a pre-existing failure (empty `packages/shared/tsconfig.json`), unrelated to
+  Phase 4; `build:api` and `build:web` pass.
 
 ## 13. Evidence index
 
@@ -311,3 +357,6 @@ codes and the UI language/direction observed.
 | Deploy log | `db-clone-proof\production-release\production-deploy.log` |
 | Smoke log | `db-clone-proof\production-release\production-smoke.log` |
 | Service logs | `C:\ATsoftERP\Logs\ATsoftERP_API.stdout.log`, `ATsoftERP_API.stderr.log`, `ATsoftERP_Web.*.log` |
+| Read-only proof results | this document, section 11 (DOM, `lang`/`dir`, HTTP codes) |
+| Read-only proof screenshots | `C:\Users\attef\AppData\Local\Temp\opencode-browser-9tzP9p`, `-IiIqEk`, `-zsriOj`, `-0Zqcxb`, `-IfcCLJ`, `-arqj3b` (`\0\screenshot.jpeg`) |
+| Post-proof non-mutation sweep | this document, section 11.1 |

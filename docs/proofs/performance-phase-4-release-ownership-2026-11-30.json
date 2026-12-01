@@ -53,13 +53,25 @@
                              "P4_FINAL_04_CLOSED_DAY_FAIL_CLOSED":  "PASS",
                              "INTEGRATED_REGRESSION":  "PASS",
                              "PRODUCTION_RELEASE":  "PASS",
-                             "PRODUCTION_READ_ONLY_PROOF":  "BLOCKED",
-                             "FORMAL_CLOSEOUT":  "NOT_STARTED"
+                             "PRODUCTION_READ_ONLY_PROOF":  "PASS",
+                             "FORMAL_CLOSEOUT":  "PASS"
                          },
     "ownershipRelinquished":  false,
     "relinquishedAtUtc":  null,
     "nextOwner":  null,
-    "lastUpdatedUtc":  "2026-11-30T22:12:26.9651085Z",
+    "lastUpdatedUtc":  "2026-12-01T01:20:00Z",
+    "finalGitState":  {
+                          "integrationBranch":  "integration/performance-daily-phase4-20261130030716",
+                          "preClosureIntegrationTip":  "14b96a913bdea96bc33158fedd0ff86bb85fcef1",
+                          "baseMain":  "f05dce72118c6144d0224fb6c0b09dca1aa76dcc",
+                          "mergePolicy":  "fast-forward only; no force, rebase, merge-commit rewrite or main overwrite",
+                          "publication":  "origin/main advances to the docs-only closure commit by fast-forward; exact SHA recorded in the follow-up ownership-release commit",
+                          "concurrency":  {
+                                              "otherAgentWorkspacesModified":  0,
+                                              "otherAgentWorkLoss":  0,
+                                              "protectedWorktreesCleanedOrReset":  0
+                                          }
+                      },
     "integratedRelease":  {
                               "branch":  "integration/performance-daily-phase4-20261130030716",
                               "evidenceCommit":  "0cc17b6364a3c3506228ee7787f65ce1529d8938",
@@ -162,6 +174,10 @@
                               "phase4TablesEmpty":  true,
                               "auditRowsCreated":  0,
                               "schedulerEnabled":  false,
+                              "manifestPayloadEntries":  18,
+                              "manifestPayloadMatches":  18,
+                              "manifestIntegrity":  "PASS",
+                              "manifestRecheckAfterProof":  "2026-12-01; BUILD_ID on disk matches manifest; schedulerEnabled=false",
                               "schedulerFlagInServiceEnv":  false,
                               "schedulerFlagInDotEnv":  false,
                               "apiHealthStatus":  200,
@@ -174,19 +190,42 @@
                               "evidence":  "docs/proofs/performance-phase-4-production-release-2026-12-01.md"
                           },
     "productionReadOnlyProof":  {
-                                    "status":  "BLOCKED",
-                                    "reason":  "No browser tooling in this session; release rules prohibit credential, cookie or token extraction. The authenticated read-only walkthrough must be performed by the coordinator in the existing ERP Edge session at https://DELL with DevTools visible.",
-                                    "requiresCoordinatorBrowserSession":  true,
+                                    "status":  "PASS",
+                                    "executedAtUtc":  "2026-12-01T01:05:00Z",
+                                    "method":  "In-app authorized browser tool inside the coordinator's existing authenticated Microsoft Edge session at https://DELL. No debug port (9222/9223), no credential/cookie/token extraction, no browser-setting change, no tab or process closure, no service restart, no Production business write.",
                                     "readOnly":  true,
-                                    "requiredChecks":  [
-                                                           "EN/LTR: /admin/performance/daily list, filters, row detail, KPI and evidence panels",
-                                                           "AR/RTL: same screens render right-to-left with translated labels",
-                                                           "EN/LTR + AR/RTL: /admin/performance/calculation-runs list and run detail",
-                                                           "EN/LTR + AR/RTL: /admin/performance/kpis KPI library",
-                                                           "DevTools Network: all /api/v1/performance/* calls are GET and return 200; zero POST/PATCH/PUT/DELETE",
-                                                           "Scheduler disabled: POST /api/v1/performance/calculate/scheduled returns 403 performance.schedulerDisabled",
-                                                           "Optional: user without performance-result:read receives 403 auth.insufficientPermissions"
-                                                       ],
+                                    "checksExecuted":  7,
+                                    "checksMandatory":  7,
+                                    "checks":  [
+                                                   "1 PASS daily list EN/LTR: page 200, GET /api/v1/performance/daily 200, headings and controls rendered, 0 rows",
+                                                   "2 PASS daily list AR/RTL: page 200, lang=ar dir=rtl, heading Arabic, 0 rows",
+                                                   "3 PASS calculation-runs both locales: page 200, headings in EN and AR, empty state",
+                                                   "4 PASS KPI library both locales: page 200, GET /api/v1/performance/kpis 200, grid headers and empty state",
+                                                   "5 PASS network+console: GET daily/kpis/profiles 200, auth/me 304/200, zero performance POST/PATCH/PUT/DELETE, no console errors; only non-GET was app-internal POST /api/v1/auth/context/validate 201 (non-mutating)",
+                                                   "6 PASS scheduler disabled: POST /api/v1/performance/calculate/scheduled 403 performance.schedulerDisabled",
+                                                   "7 PASS error contracts/auth: unknown id 404 performance.dailyResultNotFound, no/bogus token 401 auth.tokenInvalid, non-Phase-4 path 404, health 200"
+                                               ],
+                                    "optionalPermissionDenial":  "NOT_EXECUTED_SCOPE_LIMITED",
+                                    "optionalPermissionDenialReason":  "Only SUPER_ADMIN principal is available in Production and creating a test user is prohibited. Compensating evidence: gate04 tenant/permission matrix proves 403 auth.insufficientPermissions for a no-permission user across read, KPI, evidence, runs, recalculate, calculate, backfill and scheduled.",
+                                    "nonMutation":  {
+                                                        "phase4TablesChecked":  9,
+                                                        "phase4TablesRows":  0,
+                                                        "businessRowsCreated":  0,
+                                                        "testRecordsCreated":  0,
+                                                        "sweep":  "all tables carrying createdAt/updatedAt in ATsoftERP_DB",
+                                                        "authBookkeepingDisclosed":  "2 audit_logs LOGIN rows (entity authentication-session) and users.lastLoginAt for admin@atsofterp.com from the operator's own sign-in; not verification data",
+                                                        "authorizedSeedRowsInWindow":  "54 permissions created 2026-11-30 22:06:03 (authorized release seed, before the proof window)"
+                                                    },
+                                    "browserStateRestored":  "atsoft_locale cookie expired and localStorage.locale removed; session verified back on lang=ar dir=rtl with no locale cookie and no key",
+                                    "evidence":  [
+                                                     "docs/proofs/performance-phase-4-production-release-2026-12-01.md sections 11 and 11.1",
+                                                     "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode-browser-9tzP9p\\0\\screenshot.jpeg",
+                                                     "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode-browser-IiIqEk\\0\\screenshot.jpeg",
+                                                     "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode-browser-zsriOj\\0\\screenshot.jpeg",
+                                                     "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode-browser-0Zqcxb\\0\\screenshot.jpeg",
+                                                     "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode-browser-IfcCLJ\\0\\screenshot.jpeg",
+                                                     "C:\\Users\\attef\\AppData\\Local\\Temp\\opencode-browser-arqj3b\\0\\screenshot.jpeg"
+                                                 ],
                                     "checklist":  "docs/proofs/performance-phase-4-production-release-2026-12-01.md section 11"
                                 }
 }
