@@ -1,6 +1,6 @@
 {
     "record":  "Employee Performance Phase 4 exclusive release ownership and handover",
-    "status":  "OPEN",
+    "status":  "RELEASED",
     "acquiredAtUtc":  "2026-11-30T02:58:20.2883029Z",
     "acquiredBy":  "Employee Performance Phase 4 final corrective verification and release task",
     "coordinatorAuthorization":  "Direct task authority for final corrective integration, Production release, read-only Production proof, and formal closure after all mandatory gates pass",
@@ -56,16 +56,36 @@
                              "PRODUCTION_READ_ONLY_PROOF":  "PASS",
                              "FORMAL_CLOSEOUT":  "PASS"
                          },
-    "ownershipRelinquished":  false,
-    "relinquishedAtUtc":  null,
-    "nextOwner":  null,
+    "ownershipRelinquished":  true,
+    "relinquishedAtUtc":  "2026-12-01T01:10:23Z",
+    "nextOwner":  "Unassigned until the coordinator assigns the next authorized release; Performance Phase 5 and scheduler activation remain unauthorized",
+    "handover":  {
+                     "handoverAuthorized":  true,
+                     "sharedIntegrationAuthorized":  true,
+                     "opcapExclusiveReleaseWindowReleased":  true,
+                     "productionSchedulerActivationAuthorized":  false,
+                     "performancePhase5Authorized":  false,
+                     "closureDocument":  "docs/proofs/performance-phase-4-final-closeout-2026-12-01.md",
+                     "releaseRecord":  "docs/proofs/performance-phase-4-production-release-2026-12-01.md",
+                     "rollbackTarget":  "C:\\ATsoftERP\\App\\opcap-0f3b9aee"
+                 },
     "lastUpdatedUtc":  "2026-12-01T01:20:00Z",
     "finalGitState":  {
                           "integrationBranch":  "integration/performance-daily-phase4-20261130030716",
                           "preClosureIntegrationTip":  "14b96a913bdea96bc33158fedd0ff86bb85fcef1",
                           "baseMain":  "f05dce72118c6144d0224fb6c0b09dca1aa76dcc",
                           "mergePolicy":  "fast-forward only; no force, rebase, merge-commit rewrite or main overwrite",
-                          "publication":  "origin/main advances to the docs-only closure commit by fast-forward; exact SHA recorded in the follow-up ownership-release commit",
+                          "publishedMainBefore":  "f05dce72118c6144d0224fb6c0b09dca1aa76dcc",
+                          "publishedMain":  "f3cea8728aeb5d1c007f147141a267f28b0c85ea",
+                          "closureCommit":  "f3cea8728aeb5d1c007f147141a267f28b0c85ea",
+                          "publication":  "origin/main fast-forwarded f05dce72 -> f3cea872 on 2026-12-01; no force, rebase or merge-commit rewrite",
+                          "recordCommit":  "docs-only child of the closure commit containing this ownership release",
+                          "verified":  {
+                                           "headEqualsOriginMain":  true,
+                                           "aheadBehind":  "0/0",
+                                           "workingTreeClean":  true,
+                                           "diffCheck":  "git -c core.whitespace=cr-at-eol diff --check clean"
+                                       },
                           "concurrency":  {
                                               "otherAgentWorkspacesModified":  0,
                                               "otherAgentWorkLoss":  0,

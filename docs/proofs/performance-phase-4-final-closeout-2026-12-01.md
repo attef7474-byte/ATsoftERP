@@ -632,12 +632,12 @@ was altered.
 
 ## 75. Final Git state
 
-Before this closeout commit: integration branch tip `14b96a91`, equal to its `origin` branch, clean working tree;
-`origin/main` `f05dce72` is its direct ancestor; no pending changes outside `docs/` in this commit. Publication is a
-fast-forward: after this docs-only commit is pushed, `origin/main` advances to the closure commit, `HEAD` equals
-`origin/main`, ahead/behind is `0/0`, the working tree is clean, and no force/rebase/merge rewrite occurred. The
-exact published SHA is reported in the closure response and recorded in `finalGitState` of the ownership record.
-`git -c core.whitespace=cr-at-eol diff --check` is clean for this commit.
+`origin/main` was fast-forwarded from `f05dce72118c6144d0224fb6c0b09dca1aa76dcc` to the closure commit
+`f3cea8728aeb5d1c007f147141a267f28b0c85ea` (the docs-only commit that contains this report). The integration branch
+was pushed first, then `HEAD:main` was pushed without force; no rebase, merge rewrite, reset or history rewrite
+occurred. After publication `HEAD` equals `origin/main`, ahead/behind is `0/0`, the working tree is clean, and
+`git -c core.whitespace=cr-at-eol diff --check` is clean. This ownership-release record is a docs-only child of
+`f3cea872`; its SHA and the published-main SHA are recorded in `finalGitState` of the ownership record.
 
 ## 76. Merge policy compliance
 
